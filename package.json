@@ -32,6 +32,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:bytenode-guard": "node scripts/verify-static-imports.js",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs",
     "check-all": "npm run typecheck && npm run verify:bytenode-guard && npm run test && npm run build",
     "prepublishOnly": "npm run check-all"
   },
@@ -49,6 +52,7 @@
     "@types/ws": "^8.5.13",
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
+    "vitepress": "^1.6.4",
     "vitest": "^2.1.8"
   },
   "license": "MIT"

@@ -5,6 +5,8 @@ node_modules/
 dist/
 build/
 *.tsbuildinfo
+docs/.vitepress/cache/
+docs/.vitepress/dist/
 
 # Credentials, Session Cookies & Sensitive Data
 appstate.json

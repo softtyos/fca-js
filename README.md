@@ -1,15 +1,37 @@
-# `@softtynet/fca-js` (v4.0.0)
+# `@softtynet/fca-js`
 
-Enterprise-grade Facebook Messenger Protocol SDK written in **TypeScript**, compiled to **pure CommonJS**, engineered for **24/7 multi-account isolation**, **Zero-Port outbound networking**, **Zero Disk I/O**, and **Bytenode V8 Bytecode compatibility**.
+[![npm version](https://img.shields.io/npm/v/@softtynet/fca-js.svg)](https://www.npmjs.com/package/@softtynet/fca-js)
+[![CI](https://github.com/softtyos/fca-js/actions/workflows/ci.yml/badge.svg)](https://github.com/softtyos/fca-js/actions/workflows/ci.yml)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE-MIT)
 
-## Architecture Highlights (v4.0)
+Enterprise-grade **Facebook Messenger Protocol SDK** written in **TypeScript**, compiled to **pure CommonJS**, engineered for **24/7 multi-account isolation**, **Zero-Port outbound networking**, **Zero Disk I/O**, and **Bytenode V8 Bytecode compatibility**.
 
-- **Strict Per-Instance Isolation**: Every `FcaClient` owns its own `CookieVault` (`tough-cookie`), `HttpClient` (`axios` + `HttpsProxyAgent` with `proxy: false`), `BrowserProfile`, `MqttTransport`, `TimerRegistry`, and `DedupeCache`. Run 100+ accounts in a single Node.js process with zero cross-contamination.
+> **Documentation:** [https://softtyos.github.io/fca-js/](https://softtyos.github.io/fca-js/)
+
+---
+
+## Key Features
+
+- **Strict Per-Instance Isolation**: Every `FcaClient` owns its own `CookieVault` (`tough-cookie`), `HttpClient` (`axios` + `HttpsProxyAgent` with `proxy: false`), `BrowserProfile`, `MqttTransport`, `TimerRegistry`, and `DedupeCache`. Run 100+ accounts in one Node.js process with zero cross-contamination.
 - **100% Static Top-Level Imports**: Zero `fs.readdirSync` + dynamic `require()`, zero dynamic `import()`. Safe for Electron `app.asar`, bundlers, and `bytenode` `.jsc` compilation.
 - **Zero-Port & Zero Disk I/O**: Outbound-only connections to `*.facebook.com` and `*.messenger.com`. Cookies live in RAM and emit `session:update` events for host-side AES-256 storage.
-- **Consistent Browser Fingerprint**: `BrowserProfile` keeps `User-Agent`, `Sec-CH-UA`, and `Sec-CH-UA-Platform` 100% synchronized across HTTP and WebSocket/MQTT.
-- **Fail-Fast Checkpoint & Session Protection**: `errorClassifier` detects Facebook checkpoints (`1357004`, `/checkpoint/`), expired sessions (`1357001`, `190`, `/login`), and temporary blocks (`368`), immediately halting auto-reconnect and emitting `auth:invalid`.
+- **Consistent Browser Fingerprint**: `BrowserProfile` keeps `User-Agent`, `Sec-CH-UA`, `Sec-CH-UA-Platform`, and navigation headers 100% synchronized across HTTP and WebSocket/MQTT.
+- **Fail-Fast Checkpoint & Session Protection**: `errorClassifier` detects checkpoints (`1357004`, `/checkpoint/`), expired sessions (`1357001`, `190`, `/login`), and temporary blocks (`368`), immediately halting auto-reconnect and emitting `auth:invalid`.
 - **Non-Blocking Realtime MQTT**: Powered by `mqtt` v5 + `ws` (`WebSocket.createWebSocketStream`) + `HttpsProxyAgent`. `autoMarkRead` and `autoMarkDelivery` default to `false`, emitting incoming messages in `< 5ms`.
+- **Silent & Redacted Structured Logger**: Defaults to `NoopLogger`; `ConsoleLogger` automatically redacts `c_user`, `xs`, `fr`, `datr`, `sb`, `fb_dtsg`, and `Cookie` headers.
+
+---
+
+## Installation
+
+```bash
+npm install @softtynet/fca-js
+```
+
+Requires **Node.js >= 20.0.0**.
+
+---
 
 ## Quick Start
 
@@ -27,7 +49,7 @@ const client = new FcaClient({
 });
 
 client.on("session:update", (newAppState) => {
-  // Encrypt and persist updated cookies in your host database
+  // Encrypt and persist updated cookies in your database
 });
 
 client.on("auth:invalid", (err) => {
@@ -35,7 +57,7 @@ client.on("auth:invalid", (err) => {
 });
 
 client.on("message", (msg) => {
-  // Handle incoming message immediately
+  // Handle incoming message immediately (< 5ms)
 });
 
 await client.loginWithAppState(appState);
@@ -43,14 +65,31 @@ await client.startListening();
 
 await client.sendMessage({ body: "Hello!" }, threadId);
 
-// Cleanly release all timers, sockets, and pending requests
+// Cleanly release 100% of timers, sockets, and pending requests
 await client.destroy();
 ```
 
-## Verification & Build
+---
+
+## API Overview
+
+| Domain | Methods |
+| :--- | :--- |
+| **Lifecycle** | `loginWithAppState()`, `startListening()`, `stopListening()`, `getAppState()`, `getCurrentUserID()`, `destroy()` |
+| **Messaging** | `sendMessage()`, `sendMessageMqtt()`, `editMessage()`, `unsendMessage()`, `setMessageReaction()`, `sendTypingIndicator()`, `markAsRead()`, `markAsDelivered()`, `pinMessage()`, `shareContact()`, `searchStickers()` |
+| **Threads** | `getThreadList()`, `getThreadInfo()`, `getThreadHistory()`, `changeThreadName()`, `changeNickname()`, `changeThreadEmoji()` |
+| **Users** | `getUserInfo()`, `resolvePhotoUrl()` |
+| **Social** | `followUser()`, `commentPost()`, `createNote()`, `deleteNote()` |
+
+---
+
+## Development & Verification
 
 ```bash
-npm run check-all
+npm run check-all   # typecheck + verify:bytenode-guard + vitest + build
+npm run docs:dev    # preview VitePress documentation locally
 ```
 
-Runs `typecheck` (`strict: true`), `verify:bytenode-guard`, `vitest run`, and `tsc -p tsconfig.build.json`.
+## License
+
+MIT © [SofttyOS](https://github.com/softtyos/fca-js)
