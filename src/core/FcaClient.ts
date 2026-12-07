@@ -1,0 +1,358 @@
+import { EventEmitter } from "events";
+import { FcaError, ValidationError } from "../errors/FcaError";
+import { defaultLogger, type Logger } from "../logger/Logger";
+import { parseBootstrapHtml } from "../protocol/bootstrapParser";
+import { ProtocolRegistry } from "../protocol/docIds";
+import { FB_ENDPOINTS } from "../protocol/endpoints";
+import { DedupeCache } from "../realtime/DedupeCache";
+import { MqttTransport } from "../realtime/MqttTransport";
+import { TimerRegistry } from "../realtime/TimerRegistry";
+import { BrowserProfile } from "../transport/BrowserProfile";
+import { CookieVault } from "../transport/CookieVault";
+import { HttpClient } from "../transport/HttpClient";
+import type { AppStateCookie, AppStateInput, SessionSnapshot } from "../types/auth";
+import type {
+  ClientEventMap,
+  ClientEventName,
+  ConnectionState,
+  FcaClientOptions,
+} from "../types/client";
+import type { FcaEvent } from "../types/events";
+import type { SendMessagePayload, SendMessageResult, ThreadHistoryPage, ThreadSummary, UserProfile } from "../types/models";
+import { SessionContext } from "./SessionContext";
+import { buildStaticApiRegistry, type FcaApiMethods } from "./apis";
+
+/**
+ * Enterprise-grade, strictly isolated Facebook Messenger SDK client.
+ * 1 FcaClient instance = 1 account session (independent CookieVault, HttpClient, BrowserProfile, Proxy, MQTT, Timers).
+ */
+export class FcaClient {
+  private readonly emitter = new EventEmitter();
+  public readonly options: Readonly<FcaClientOptions>;
+  public readonly logger: Logger;
+  public readonly browserProfile: BrowserProfile;
+  public readonly cookieVault: CookieVault;
+  public readonly protocol: ProtocolRegistry;
+  public readonly timerRegistry: TimerRegistry;
+  public readonly dedupeCache: DedupeCache;
+  public readonly httpClient: HttpClient;
+  public readonly context: SessionContext;
+  private readonly apis: FcaApiMethods;
+  private destroyed = false;
+
+  constructor(options: FcaClientOptions = {}) {
+    this.options = Object.freeze({
+      autoMarkRead: false,
+      autoMarkDelivery: false,
+      updatePresence: false,
+      selfListen: false,
+      listenEvents: true,
+      autoReconnect: true,
+      keepAliveSec: 60,
+      timeoutMs: 30_000,
+      maxRetries: 3,
+      mqttRequestTimeoutMs: 15_000,
+      dedupeMaxSize: 2000,
+      dedupeTtlMs: 10 * 60 * 1000,
+      ...options,
+    });
+
+    this.logger = this.options.logger ?? defaultLogger;
+    this.browserProfile = new BrowserProfile({
+      userAgent: this.options.userAgent,
+      acceptLanguage: this.options.acceptLanguage,
+    });
+    this.protocol = new ProtocolRegistry(this.options.protocolOverrides);
+    this.timerRegistry = new TimerRegistry();
+    this.dedupeCache = new DedupeCache(this.options.dedupeMaxSize, this.options.dedupeTtlMs);
+
+    this.cookieVault = new CookieVault({
+      onCookiesChanged: (snapshot) => {
+        if (!this.destroyed) {
+          this.emitter.emit("session:update", snapshot);
+        }
+      },
+    });
+
+    this.httpClient = new HttpClient({
+      cookieVault: this.cookieVault,
+      browserProfile: this.browserProfile,
+      proxy: this.options.proxy,
+      timeoutMs: this.options.timeoutMs,
+      maxRetries: this.options.maxRetries,
+      logger: this.logger,
+      onFatalError: (err) => this.handleFatalError(err),
+    });
+
+    this.context = new SessionContext({
+      cookieVault: this.cookieVault,
+      browserProfile: this.browserProfile,
+      httpClient: this.httpClient,
+      protocol: this.protocol,
+      timerRegistry: this.timerRegistry,
+      logger: this.logger,
+      pageId: this.options.pageId,
+    });
+
+    this.apis = buildStaticApiRegistry(this.context);
+  }
+
+  public on<K extends ClientEventName>(event: K, listener: ClientEventMap[K]): this {
+    this.emitter.on(event, listener as (...args: unknown[]) => void);
+    return this;
+  }
+
+  public once<K extends ClientEventName>(event: K, listener: ClientEventMap[K]): this {
+    this.emitter.once(event, listener as (...args: unknown[]) => void);
+    return this;
+  }
+
+  public off<K extends ClientEventName>(event: K, listener: ClientEventMap[K]): this {
+    this.emitter.off(event, listener as (...args: unknown[]) => void);
+    return this;
+  }
+
+  public get connectionState(): ConnectionState {
+    if (this.destroyed) return "destroyed";
+    return this.context.mqttTransport?.connectionState ?? "idle";
+  }
+
+  public getCurrentUserID(): string {
+    return this.context.pageId ?? this.context.userId;
+  }
+
+  public async getAppState(): Promise<AppStateCookie[]> {
+    return this.cookieVault.exportAppState();
+  }
+
+  /**
+   * Authenticates the instance using AppState cookies only (zero disk I/O).
+   */
+  public async loginWithAppState(appState: AppStateInput): Promise<SessionSnapshot> {
+    if (this.destroyed) {
+      throw new ValidationError("Cannot login on a destroyed FcaClient instance");
+    }
+
+    await this.cookieVault.importAppState(appState);
+    const cookieUserId =
+      (await this.cookieVault.getCookieValue("i_user")) ??
+      (await this.cookieVault.getCookieValue("c_user"));
+
+    const res = await this.httpClient.get<string>(`${FB_ENDPOINTS.WWW_BASE}/`, undefined, {
+      headers: this.browserProfile.getNavigationHeaders(),
+    });
+    const bootstrap = parseBootstrapHtml(res.data, cookieUserId);
+
+    this.context.userId = bootstrap.userId;
+    this.context.fbDtsg = bootstrap.fbDtsg;
+    this.context.jazoest = bootstrap.jazoest;
+    this.context.irisSeqId = bootstrap.irisSeqId;
+    this.context.mqttEndpoint = bootstrap.mqttEndpoint;
+    this.context.region = bootstrap.region;
+    if (bootstrap.revision !== undefined) {
+      this.context.revision = bootstrap.revision;
+    }
+
+    return {
+      userId: this.context.userId,
+      pageId: this.context.pageId,
+      fbDtsg: this.context.fbDtsg,
+      jazoest: this.context.jazoest,
+      irisSeqId: this.context.irisSeqId,
+      mqttEndpoint: this.context.mqttEndpoint,
+      region: this.context.region,
+      appState: await this.getAppState(),
+      capturedAt: new Date().toISOString(),
+    };
+  }
+
+  /**
+   * Connects the MQTT realtime transport and begins emitting events immediately (non-blocking).
+   */
+  public async startListening(): Promise<void> {
+    if (this.destroyed) {
+      throw new ValidationError("Cannot start listening on a destroyed FcaClient instance");
+    }
+    if (!this.context.userId) {
+      throw new ValidationError("Must call loginWithAppState() before startListening()");
+    }
+
+    if (this.context.mqttTransport) {
+      this.context.mqttTransport.destroy();
+    }
+
+    const transport = new MqttTransport({
+      userId: this.context.userId,
+      endpoint: this.context.mqttEndpoint,
+      region: this.context.region,
+      irisSeqId: this.context.irisSeqId,
+      cookieVault: this.cookieVault,
+      browserProfile: this.browserProfile,
+      timerRegistry: this.timerRegistry,
+      dedupeCache: this.dedupeCache,
+      proxy: this.options.proxy,
+      keepAliveSec: this.options.keepAliveSec,
+      autoReconnect: this.options.autoReconnect,
+      selfListen: this.options.selfListen,
+      listenEvents: this.options.listenEvents,
+      requestTimeoutMs: this.options.mqttRequestTimeoutMs,
+      logger: this.logger,
+    });
+
+    transport.on("state", (state: ConnectionState) => {
+      this.emitter.emit("connection:state", state);
+    });
+
+    transport.on("event", (event: FcaEvent) => {
+      this.emitter.emit(event.type, event);
+
+      // Optional non-blocking background autoMarkDelivery / autoMarkRead (off by default)
+      if (event.type === "message" || event.type === "message_reply") {
+        if (this.options.autoMarkDelivery) {
+          void this.apis.markAsDelivered(event.threadID, event.messageID).catch((err) => {
+            this.logger.debug("Background markAsDelivered failed", { error: String(err) });
+          });
+        }
+        if (this.options.autoMarkRead) {
+          void this.apis.markAsRead(event.threadID, true).catch((err) => {
+            this.logger.debug("Background markAsRead failed", { error: String(err) });
+          });
+        }
+      }
+    });
+
+    this.context.mqttTransport = transport;
+    await transport.connect();
+  }
+
+  public stopListening(): void {
+    this.context.mqttTransport?.disconnect();
+  }
+
+  private handleFatalError(err: FcaError): void {
+    this.logger.error("Fatal session error detected; stopping automation & reconnects", {
+      code: err.code,
+      fbErrorCode: err.fbErrorCode,
+    });
+    this.context.mqttTransport?.stopOnFatalError();
+    this.emitter.emit("auth:invalid", err);
+    this.emitter.emit("error", err);
+  }
+
+  /**
+   * Releases 100% of timers, MQTT sockets, pending promises, and event listeners.
+   */
+  public async destroy(): Promise<void> {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.context.mqttTransport?.destroy();
+    this.context.mqttTransport = undefined;
+    this.cookieVault.clearTimers();
+    this.timerRegistry.destroy();
+    this.dedupeCache.clear();
+    this.emitter.emit("connection:state", "destroyed");
+    this.emitter.removeAllListeners();
+  }
+
+  // ---- Delegated Static API Methods ----
+
+  public sendMessage(
+    message: string | SendMessagePayload,
+    threadID: string,
+    replyToMessageID?: string
+  ): Promise<SendMessageResult> {
+    return this.apis.sendMessage(message, threadID, replyToMessageID);
+  }
+
+  public sendMessageMqtt(
+    message: string | SendMessagePayload,
+    threadID: string,
+    replyToMessageID?: string
+  ): Promise<SendMessageResult> {
+    return this.apis.sendMessageMqtt(message, threadID, replyToMessageID);
+  }
+
+  public editMessage(text: string, messageID: string): Promise<void> {
+    return this.apis.editMessage(text, messageID);
+  }
+
+  public unsendMessage(messageID: string): Promise<void> {
+    return this.apis.unsendMessage(messageID);
+  }
+
+  public setMessageReaction(reaction: string, messageID: string): Promise<void> {
+    return this.apis.setMessageReaction(reaction, messageID);
+  }
+
+  public sendTypingIndicator(threadID: string, isTyping = true): Promise<void> {
+    return this.apis.sendTypingIndicator(threadID, isTyping);
+  }
+
+  public markAsRead(threadID: string, read = true): Promise<void> {
+    return this.apis.markAsRead(threadID, read);
+  }
+
+  public markAsDelivered(threadID: string, messageID: string): Promise<void> {
+    return this.apis.markAsDelivered(threadID, messageID);
+  }
+
+  public pinMessage(threadID: string, messageID: string, pin = true): Promise<void> {
+    return this.apis.pinMessage(threadID, messageID, pin);
+  }
+
+  public shareContact(contactId: string, threadID: string, text = ""): Promise<void> {
+    return this.apis.shareContact(contactId, threadID, text);
+  }
+
+  public searchStickers(query: string): Promise<unknown> {
+    return this.apis.searchStickers(query);
+  }
+
+  public getThreadList(limit = 20, timestamp: number | null = null, tags = ["INBOX"]): Promise<ThreadSummary[]> {
+    return this.apis.getThreadList(limit, timestamp, tags);
+  }
+
+  public getThreadInfo(threadID: string): Promise<ThreadSummary | null> {
+    return this.apis.getThreadInfo(threadID);
+  }
+
+  public getThreadHistory(threadID: string, amount = 20, timestamp?: number): Promise<ThreadHistoryPage> {
+    return this.apis.getThreadHistory(threadID, amount, timestamp);
+  }
+
+  public changeThreadName(threadID: string, newName: string): Promise<void> {
+    return this.apis.changeThreadName(threadID, newName);
+  }
+
+  public changeNickname(threadID: string, participantID: string, nickname: string): Promise<void> {
+    return this.apis.changeNickname(threadID, participantID, nickname);
+  }
+
+  public changeThreadEmoji(threadID: string, emoji: string): Promise<void> {
+    return this.apis.changeThreadEmoji(threadID, emoji);
+  }
+
+  public getUserInfo(userIds: string | string[]): Promise<Record<string, UserProfile>> {
+    return this.apis.getUserInfo(userIds);
+  }
+
+  public resolvePhotoUrl(photoId: string): Promise<string | null> {
+    return this.apis.resolvePhotoUrl(photoId);
+  }
+
+  public followUser(userId: string, follow = true): Promise<unknown> {
+    return this.apis.followUser(userId, follow);
+  }
+
+  public commentPost(feedbackId: string, message: string): Promise<unknown> {
+    return this.apis.commentPost(feedbackId, message);
+  }
+
+  public createNote(text: string): Promise<unknown> {
+    return this.apis.createNote(text);
+  }
+
+  public deleteNote(noteId: string): Promise<unknown> {
+    return this.apis.deleteNote(noteId);
+  }
+}

@@ -1,47 +1,49 @@
 # Dependencies
 node_modules/
-package-lock.json
 
-# Credentials & Sensitive Data
-appstate.json
-fb_dtsg_data.json
-*.env
-.env
-.env.*
-
-# Testing
-test.js
-tests/**/*.log
-coverage/
-.nyc_output/
-
-# Build & Docs
+# Build outputs & TypeScript cache
 dist/
 build/
-docs/
+*.tsbuildinfo
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-.DS_Store
+# Credentials, Session Cookies & Sensitive Data
+appstate.json
+appstate*.json
+*cookies*.json
+fb_dtsg_data.json
+.env
+.env.*
+*.env
+*.pem
+*.key
+
+# Testing & Coverage
+coverage/
+.vitest/
+tests/**/*.log
+
+# Knowledge Graph / Local Tooling
+graphify-out/
 
 # Logs
 logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
-yarn-error.log*
-lerna-debug.log*
+pnpm-debug.log*
+
+# IDE & Editors
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
 
 # OS
-Thumbs.db
 .DS_Store
+Thumbs.db
 
 # Temporary files
 tmp/
 temp/
 *.tmp
-.vercel

@@ -1,0 +1,415 @@
+import { EventEmitter } from "events";
+import mqtt, { MqttClient } from "mqtt";
+import WebSocket from "ws";
+import { HttpsProxyAgent } from "https-proxy-agent";
+import { FcaError, MqttDisconnectedError } from "../errors/FcaError";
+import type { Logger } from "../logger/Logger";
+import { defaultLogger } from "../logger/Logger";
+import { FB_ENDPOINTS } from "../protocol/endpoints";
+import { parseMessageDelta } from "../protocol/parsers/messageDeltaParser";
+import type { BrowserProfile } from "../transport/BrowserProfile";
+import type { CookieVault } from "../transport/CookieVault";
+import type { ConnectionState } from "../types/client";
+import type { FcaEvent, PresenceEvent, TypingEvent } from "../types/events";
+import { DedupeCache } from "./DedupeCache";
+import { TimerRegistry } from "./TimerRegistry";
+
+export interface MqttTransportOptions {
+  userId: string;
+  endpoint?: string;
+  region?: string;
+  irisSeqId?: string;
+  cookieVault: CookieVault;
+  browserProfile: BrowserProfile;
+  timerRegistry: TimerRegistry;
+  dedupeCache: DedupeCache;
+  proxy?: string;
+  keepAliveSec?: number;
+  autoReconnect?: boolean;
+  selfListen?: boolean;
+  listenEvents?: boolean;
+  requestTimeoutMs?: number;
+  logger?: Logger;
+}
+
+interface PendingRequest {
+  resolve: (payload: unknown) => void;
+  reject: (err: Error) => void;
+  timeoutHandle?: ReturnType<typeof setTimeout>;
+}
+
+const MQTT_TOPICS = [
+  "/legacy_web",
+  "/webrtc",
+  "/rtc_multi",
+  "/onevc",
+  "/br_sr",
+  "/sr_res",
+  "/t_ms",
+  "/thread_typing",
+  "/orca_typing_notifications",
+  "/notify_disconnect",
+  "/orca_presence",
+  "/inbox",
+  "/mercury",
+  "/messaging_events",
+  "/orca_message_notifications",
+  "/pp",
+  "/webrtc_response",
+  "/ls_resp",
+] as const;
+
+/**
+ * Isolated per-instance Facebook MQTT-over-WebSocket transport.
+ * Uses `ws` + `WebSocket.createWebSocketStream` + `HttpsProxyAgent` (no websocket-stream, no undici).
+ */
+export class MqttTransport extends EventEmitter {
+  private readonly opts: MqttTransportOptions;
+  private readonly logger: Logger;
+  private readonly pendingRequests = new Map<number, PendingRequest>();
+  private client?: MqttClient;
+  private ws?: WebSocket;
+  private state: ConnectionState = "idle";
+  private reconnectAttempts = 0;
+  private fatalStopped = false;
+  private destroyed = false;
+  private reqCounter = 1;
+  private irisSeqId?: string;
+
+  constructor(opts: MqttTransportOptions) {
+    super();
+    this.opts = opts;
+    this.logger = opts.logger ?? defaultLogger;
+    this.irisSeqId = opts.irisSeqId;
+  }
+
+  public get connectionState(): ConnectionState {
+    return this.state;
+  }
+
+  public get pendingCount(): number {
+    return this.pendingRequests.size;
+  }
+
+  private setState(next: ConnectionState): void {
+    if (this.state === next) return;
+    this.state = next;
+    this.emit("state", next);
+  }
+
+  public async connect(): Promise<void> {
+    if (this.destroyed || this.fatalStopped) return;
+    this.setState(this.reconnectAttempts > 0 ? "reconnecting" : "connecting");
+
+    const sessionId = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER) + 1;
+    const baseEndpoint = this.opts.endpoint ?? FB_ENDPOINTS.MQTT_DEFAULT_HOST;
+    const urlObj = new URL(baseEndpoint);
+    urlObj.searchParams.set("sid", String(sessionId));
+    if (this.opts.region && !urlObj.searchParams.has("region")) {
+      urlObj.searchParams.set("region", this.opts.region);
+    }
+    const endpoint = urlObj.toString();
+
+    const cookieHeader = await this.opts.cookieVault.getCookieHeader(FB_ENDPOINTS.WWW_BASE);
+    const wsOptions: WebSocket.ClientOptions = {
+      headers: {
+        Cookie: cookieHeader,
+        Origin: FB_ENDPOINTS.WWW_BASE,
+        "User-Agent": this.opts.browserProfile.userAgent,
+        Referer: `${FB_ENDPOINTS.WWW_BASE}/`,
+        Host: urlObj.host,
+      },
+      agent: this.opts.proxy
+        ? (new HttpsProxyAgent(this.opts.proxy) as unknown as WebSocket.ClientOptions["agent"])
+        : undefined,
+      handshakeTimeout: 15_000,
+    };
+
+    const usernamePayload = {
+      u: this.opts.userId,
+      s: sessionId,
+      chat_on: true,
+      fg: false,
+      d: `fca_${sessionId.toString(36)}`,
+      ct: "websocket",
+      aid: "219994525426954",
+      mqtt_sid: "",
+      cp: 3,
+      ecp: 10,
+      st: [],
+      pm: [],
+      dc: "",
+      no_auto_fg: true,
+      gas: null,
+      pack: [],
+      a: this.opts.browserProfile.userAgent,
+    };
+
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+
+      const client = new mqtt.MqttClient(
+        () => {
+          const ws = new WebSocket(endpoint, wsOptions);
+          this.ws = ws;
+          return WebSocket.createWebSocketStream(ws, { objectMode: false });
+        },
+        {
+          protocolId: "MQIsdp",
+          protocolVersion: 3,
+          clientId: "mqttwsclient",
+          clean: true,
+          keepalive: this.opts.keepAliveSec ?? 60,
+          username: JSON.stringify(usernamePayload),
+          reconnectPeriod: 0,
+        }
+      );
+
+      this.client = client;
+
+      client.on("connect", () => {
+        this.reconnectAttempts = 0;
+        this.setState("connected");
+
+        for (const topic of MQTT_TOPICS) {
+          client.subscribe(topic);
+        }
+
+        const queuePayload = {
+          sync_api_version: 10,
+          max_deltas_able_to_process: 1000,
+          delta_batch_size: 500,
+          encoding: "JSON",
+          entity_fbid: this.opts.userId,
+          ...(this.irisSeqId ? { initial_titan_sequence_id: this.irisSeqId } : {}),
+        };
+        client.publish("/messenger_sync_create_queue", JSON.stringify(queuePayload), { qos: 0 });
+
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      });
+
+      client.on("message", (topic, payload) => {
+        this.handleIncomingPacket(topic, payload);
+      });
+
+      client.on("error", (err) => {
+        this.logger.warn("MQTT transport error", { error: err.message });
+        if (!settled) {
+          settled = true;
+          reject(new MqttDisconnectedError(err.message, { cause: err }));
+        }
+      });
+
+      client.on("close", () => {
+        this.rejectAllPending("MQTT connection closed");
+        if (this.destroyed || this.fatalStopped) {
+          this.setState(this.destroyed ? "destroyed" : "disconnected");
+          return;
+        }
+        this.setState("disconnected");
+        if (this.opts.autoReconnect !== false) {
+          this.scheduleReconnect();
+        }
+      });
+    });
+  }
+
+  private scheduleReconnect(): void {
+    if (this.destroyed || this.fatalStopped) return;
+    this.reconnectAttempts++;
+    const baseDelay = Math.min(1000 * 2 ** Math.min(this.reconnectAttempts - 1, 5), 30_000);
+    const jitter = Math.floor(Math.random() * 1000);
+    const delayMs = baseDelay + jitter;
+    this.logger.info("Scheduling MQTT reconnect", { attempt: this.reconnectAttempts, delayMs });
+    this.opts.timerRegistry.setTimeout(() => {
+      if (!this.destroyed && !this.fatalStopped) {
+        void this.connect().catch((err) => {
+          this.logger.warn("MQTT reconnect failed", { error: String(err) });
+          this.scheduleReconnect();
+        });
+      }
+    }, delayMs);
+  }
+
+  private handleIncomingPacket(topic: string, rawPayload: Buffer): void {
+    try {
+      const text = rawPayload.toString("utf8");
+      if (!text) return;
+
+      if (topic === "/ls_resp") {
+        const parsed = JSON.parse(text) as { request_id?: number; payload?: unknown };
+        if (typeof parsed.request_id === "number") {
+          const pending = this.pendingRequests.get(parsed.request_id);
+          if (pending) {
+            this.opts.timerRegistry.clearTimeout(pending.timeoutHandle);
+            this.pendingRequests.delete(parsed.request_id);
+            pending.resolve(parsed.payload ?? parsed);
+          }
+        }
+        return;
+      }
+
+      if (topic === "/t_ms") {
+        const parsed = JSON.parse(text) as {
+          lastIssuedSeqId?: string;
+          deltas?: unknown[];
+        };
+        if (parsed.lastIssuedSeqId) {
+          this.irisSeqId = String(parsed.lastIssuedSeqId);
+        }
+        if (Array.isArray(parsed.deltas)) {
+          for (const delta of parsed.deltas) {
+            const event = parseMessageDelta(delta);
+            if (!event) continue;
+            this.dispatchEvent(event);
+          }
+        }
+        return;
+      }
+
+      if (topic === "/thread_typing" || topic === "/orca_typing_notifications") {
+        const parsed = JSON.parse(text) as {
+          state?: number;
+          sender_fbid?: string | number;
+          thread?: string | number;
+          from_mobile?: boolean;
+        };
+        const typEvent: TypingEvent = {
+          type: "typ",
+          isTyping: Boolean(parsed.state),
+          from: String(parsed.sender_fbid ?? ""),
+          threadID: String(parsed.thread ?? parsed.sender_fbid ?? ""),
+          fromMobile: parsed.from_mobile,
+        };
+        this.emit("event", typEvent);
+        return;
+      }
+
+      if (topic === "/orca_presence") {
+        const parsed = JSON.parse(text) as { list?: Array<{ u?: string | number; l?: number; p?: number }> };
+        if (Array.isArray(parsed.list)) {
+          for (const item of parsed.list) {
+            const presenceEvent: PresenceEvent = {
+              type: "presence",
+              userID: String(item.u ?? ""),
+              timestamp: item.l ?? Date.now(),
+              statuses: item.p ?? 0,
+            };
+            this.emit("event", presenceEvent);
+          }
+        }
+      }
+    } catch (err) {
+      this.logger.debug("Failed to parse MQTT packet", { topic, error: String(err) });
+    }
+  }
+
+  private dispatchEvent(event: FcaEvent): void {
+    if (event.type === "message" || event.type === "message_reply") {
+      if (!this.opts.selfListen && event.senderID === this.opts.userId) {
+        return;
+      }
+      const dedupeKey = event.messageID || event.offlineThreadingId || "";
+      if (dedupeKey && this.opts.dedupeCache.hasOrAdd(dedupeKey)) {
+        return;
+      }
+    }
+    if (event.type === "event" && this.opts.listenEvents === false) {
+      return;
+    }
+    this.emit("event", event);
+  }
+
+  /**
+   * Publishes a Lightspeed `/ls_req` task and awaits the matching `/ls_resp` with bounded timeout.
+   */
+  public publishLightspeedRequest(
+    payload: Record<string, unknown>,
+    timeoutMs?: number
+  ): Promise<unknown> {
+    if (!this.client || this.state !== "connected") {
+      return Promise.reject(new MqttDisconnectedError("Cannot publish: MQTT is not connected"));
+    }
+
+    const requestId = this.reqCounter++;
+    const effectiveTimeout = timeoutMs ?? this.opts.requestTimeoutMs ?? 15_000;
+    const envelope = {
+      app_id: payload.app_id,
+      payload: typeof payload.payload === "string" ? payload.payload : JSON.stringify(payload.payload),
+      request_id: requestId,
+      type: payload.type ?? 3,
+    };
+
+    return new Promise((resolve, reject) => {
+      const timeoutHandle = this.opts.timerRegistry.setTimeout(() => {
+        this.pendingRequests.delete(requestId);
+        reject(
+          new FcaError({
+            code: "TIMEOUT_ERROR",
+            message: `MQTT request ${requestId} timed out after ${effectiveTimeout}ms`,
+          })
+        );
+      }, effectiveTimeout);
+
+      this.pendingRequests.set(requestId, { resolve, reject, timeoutHandle });
+
+      this.client?.publish("/ls_req", JSON.stringify(envelope), { qos: 1 }, (err) => {
+        if (err) {
+          this.opts.timerRegistry.clearTimeout(timeoutHandle);
+          this.pendingRequests.delete(requestId);
+          reject(new MqttDisconnectedError(err.message, { cause: err }));
+        }
+      });
+    });
+  }
+
+  /**
+   * Stops auto-reconnect permanently (e.g., on CheckpointError or SessionExpiredError).
+   */
+  public stopOnFatalError(): void {
+    this.fatalStopped = true;
+    this.disconnect();
+  }
+
+  public disconnect(): void {
+    this.rejectAllPending("MQTT transport disconnected");
+    if (this.client) {
+      try {
+        this.client.end(true);
+      } catch {
+        // Ignore close errors
+      }
+      this.client = undefined;
+    }
+    if (this.ws) {
+      try {
+        this.ws.terminate();
+      } catch {
+        // Ignore terminate errors
+      }
+      this.ws = undefined;
+    }
+    if (!this.destroyed) {
+      this.setState("disconnected");
+    }
+  }
+
+  public destroy(): void {
+    this.destroyed = true;
+    this.fatalStopped = true;
+    this.disconnect();
+    this.setState("destroyed");
+    this.removeAllListeners();
+  }
+
+  private rejectAllPending(reason: string): void {
+    for (const [reqId, pending] of this.pendingRequests.entries()) {
+      this.opts.timerRegistry.clearTimeout(pending.timeoutHandle);
+      pending.reject(new MqttDisconnectedError(`${reason} (request ${reqId})`));
+    }
+    this.pendingRequests.clear();
+  }
+}
