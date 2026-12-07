@@ -1,5 +1,5 @@
 {
-  "name": "@softtynet/fca",
+  "name": "@softtynet/fca-js",
   "version": "4.0.0",
   "description": "Enterprise-grade Facebook Messenger Protocol SDK (TypeScript, CommonJS, Multi-Account Isolated, Zero-Port, Bytenode-Compatible)",
   "main": "dist/index.js",
@@ -15,12 +15,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/softtyos/biar-fca.git"
+    "url": "https://github.com/softtyos/fca-js.git"
   },
   "bugs": {
-    "url": "https://github.com/softtyos/biar-fca/issues"
+    "url": "https://github.com/softtyos/fca-js/issues"
   },
-  "homepage": "https://github.com/softtyos/biar-fca#readme",
+  "homepage": "https://github.com/softtyos/fca-js#readme",
   "publishConfig": {
     "access": "public",
     "registry": "https://registry.npmjs.org/"

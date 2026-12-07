@@ -1,4 +1,4 @@
-# `@softtynet/fca` (v4.0.0)
+# `@softtynet/fca-js` (v4.0.0)
 
 Enterprise-grade Facebook Messenger Protocol SDK written in **TypeScript**, compiled to **pure CommonJS**, engineered for **24/7 multi-account isolation**, **Zero-Port outbound networking**, **Zero Disk I/O**, and **Bytenode V8 Bytecode compatibility**.
 
@@ -14,7 +14,7 @@ Enterprise-grade Facebook Messenger Protocol SDK written in **TypeScript**, comp
 ## Quick Start
 
 ```ts
-import { FcaClient, ConsoleLogger } from "@softtynet/fca";
+import { FcaClient, ConsoleLogger } from "@softtynet/fca-js";
 
 const client = new FcaClient({
   proxy: "http://user:pass@1.2.3.4:8080",

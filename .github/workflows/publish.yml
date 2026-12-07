@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   publish:
-    name: Build, Verify & Publish @softtynet/fca
+    name: Build, Verify & Publish @softtynet/fca-js
     runs-on: ubuntu-latest
 
     steps:
