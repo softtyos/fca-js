@@ -1,58 +1,54 @@
-# `FcaClient` API Reference
+# `FcaClient` & Lifecycle API
 
-## Constructor Options (`FcaClientOptions`)
+## Constructor: `new FcaClient(options?)`
 
-- `proxy?: string` — HTTP/HTTPS proxy URL (e.g. `http://user:pass@host:port`)
-- `userAgent?: string` — Fixed Desktop Chrome User-Agent per account
-- `autoMarkRead?: boolean` — Default `false`
-- `autoMarkDelivery?: boolean` — Default `false`
-- `autoReconnect?: boolean` — Default `true` (automatically halted on fatal errors)
-- `selfListen?: boolean` — Default `false`
-- `listenEvents?: boolean` — Default `true`
-- `logger?: Logger` — Default `NoopLogger`
-- `protocolOverrides?: ProtocolOverrides` — Override any GraphQL `doc_id` or Lightspeed constant at runtime
+| Option | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `proxy` | `string` | `undefined` | HTTP/HTTPS proxy URL (`http://user:pass@host:port`) |
+| `userAgent` | `string` | Random Desktop Chrome | Fixed User-Agent per account; `Sec-CH-UA` headers auto-match |
+| `acceptLanguage` | `string` | `"en-US,en;q=0.9"` | `Accept-Language` header |
+| `timeoutMs` | `number` | `30000` | HTTP request timeout in milliseconds |
+| `maxRetries` | `number` | `3` | Retry count for transient network errors (`502/503/504`, `ECONNRESET`) |
+| `autoMarkRead` | `boolean` | `false` | Automatically mark incoming threads as read (non-blocking) |
+| `autoMarkDelivery` | `boolean` | `false` | Automatically send delivery receipts (non-blocking) |
+| `updatePresence` | `boolean` | `false` | Send presence updates |
+| `selfListen` | `boolean` | `false` | Emit messages sent by the authenticated account itself |
+| `listenEvents` | `boolean` | `true` | Emit group/thread `event` deltas |
+| `autoReconnect` | `boolean` | `true` | Auto-reconnect MQTT with exponential backoff + jitter |
+| `keepAliveSec` | `number` | `60` | MQTT keepalive interval in seconds |
+| `mqttRequestTimeoutMs` | `number` | `15000` | Timeout for Lightspeed `/ls_req` calls |
+| `dedupeMaxSize` | `number` | `2000` | Max message IDs stored in `DedupeCache` |
+| `dedupeTtlMs` | `number` | `600000` | TTL (10 min) for `DedupeCache` entries |
+| `pageId` | `string` | `undefined` | Optional Facebook Page ID to act as |
+| `logger` | `Logger` | `NoopLogger` | Structured logger (`ConsoleLogger` or custom) |
+| `protocolOverrides` | `ProtocolOverrides` | `undefined` | Per-instance `doc_id` and Lightspeed overrides |
 
-## Events
+## Lifecycle Methods
 
-- `session:update` — `(appState: AppStateCookie[]) => void`
-- `auth:invalid` — `(error: FcaError) => void`
-- `connection:state` — `(state: ConnectionState) => void`
-- `message` / `message_reply` — `(event: IncomingMessageEvent) => void`
-- `message_unsend` / `message_reaction` / `read_receipt` / `typ` / `presence` / `event`
+### `loginWithAppState(appState)`
+Imports cookies into `CookieVault`, fetches Facebook bootstrap HTML with desktop navigation headers, and extracts `userId`, `fbDtsg`, `jazoest`, `mqttEndpoint`, `region`, and `irisSeqId`.
 
-## Methods
+- **Returns:** `Promise<SessionSnapshot>`
 
-### Lifecycle
-- `loginWithAppState(appState): Promise<SessionSnapshot>`
-- `startListening(): Promise<void>`
-- `stopListening(): void`
-- `getAppState(): Promise<AppStateCookie[]>`
-- `getCurrentUserID(): string`
-- `destroy(): Promise<void>`
+### `startListening()`
+Connects `MqttTransport` over WebSocket and begins emitting realtime events.
 
-### Messaging
-- `sendMessage(message, threadID, replyToMessageID?): Promise<SendMessageResult>`
-- `sendMessageMqtt(message, threadID, replyToMessageID?): Promise<SendMessageResult>`
-- `editMessage(text, messageID): Promise<void>`
-- `unsendMessage(messageID): Promise<void>`
-- `setMessageReaction(reaction, messageID): Promise<void>`
-- `sendTypingIndicator(threadID, isTyping?): Promise<void>`
-- `markAsRead(threadID, read?): Promise<void>`
-- `markAsDelivered(threadID, messageID): Promise<void>`
-- `pinMessage(threadID, messageID, pin?): Promise<void>`
-- `shareContact(contactId, threadID, text?): Promise<void>`
-- `searchStickers(query): Promise<unknown>`
+- **Returns:** `Promise<void>`
 
-### Threads, Users & Social
-- `getThreadList(limit?, timestamp?, tags?): Promise<ThreadSummary[]>`
-- `getThreadInfo(threadID): Promise<ThreadSummary | null>`
-- `getThreadHistory(threadID, amount?, timestamp?): Promise<ThreadHistoryPage>`
-- `changeThreadName(threadID, newName): Promise<void>`
-- `changeNickname(threadID, participantID, nickname): Promise<void>`
-- `changeThreadEmoji(threadID, emoji): Promise<void>`
-- `getUserInfo(userIds): Promise<Record<string, UserProfile>>`
-- `resolvePhotoUrl(photoId): Promise<string | null>`
-- `followUser(userId, follow?): Promise<unknown>`
-- `commentPost(feedbackId, message): Promise<unknown>`
-- `createNote(text): Promise<unknown>`
-- `deleteNote(noteId): Promise<unknown>`
+### `stopListening()`
+Disconnects the MQTT socket without destroying the `FcaClient` instance.
+
+### `getAppState()`
+Exports the current deduplicated cookie list from `CookieVault`.
+
+- **Returns:** `Promise<AppStateCookie[]>`
+
+### `getCurrentUserID()`
+Returns the active `pageId` (if configured) or authenticated `userId`.
+
+- **Returns:** `string`
+
+### `destroy()`
+Permanently tears down MQTT sockets, `TimerRegistry`, `CookieVault` timers, `DedupeCache`, and event listeners.
+
+- **Returns:** `Promise<void>`
