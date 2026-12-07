@@ -1,25 +1,42 @@
-name: Publish to npmjs
+name: Auto Bump & Publish to npmjs
 
 on:
   push:
-    tags:
-      - "v*.*.*"
-  release:
-    types: [published]
+    branches: [main]
+    paths:
+      - "src/**"
+      - "package.json"
   workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump type"
+        required: true
+        default: "patch"
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
 
 permissions:
-  contents: read
+  contents: write
   id-token: write
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
-    name: Build, Verify & Publish @softtynet/fca-js
+    name: Verify, Auto-Bump & Publish @softtynet/fca-js
     runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -33,6 +50,15 @@ jobs:
 
       - name: Run full verification suite
         run: npm run check-all
+
+      - name: Auto-bump version & push tag
+        env:
+          BUMP_TYPE: ${{ inputs.bump || 'patch' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          npm version "$BUMP_TYPE" -m "chore(release): v%s [skip ci]"
+          git push origin HEAD:main --follow-tags
 
       - name: Publish to npmjs
         run: npm publish --access public --provenance
