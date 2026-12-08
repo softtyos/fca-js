@@ -36,6 +36,7 @@ export default defineConfig({
           { text: "FcaClient & Lifecycle", link: "/api/client" },
           { text: "Messaging APIs", link: "/api/messaging" },
           { text: "Threads, Users & Social", link: "/api/threads-users-social" },
+          { text: "All Methods (Auto-Generated)", link: "/api/generated-methods" },
         ],
       },
     ],

@@ -1,3 +1,4 @@
+import { ThreadType } from "../../types/enums";
 import type {
   ThreadHistoryMessage,
   ThreadHistoryPage,
@@ -81,6 +82,7 @@ export function parseThreadSummary(raw: unknown, selfUserId?: string): ThreadSum
 
   return {
     threadID,
+    threadType: isGroup ? ThreadType.Group : ThreadType.User,
     name: resolvedName,
     isGroup,
     participantIDs,

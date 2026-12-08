@@ -1,4 +1,5 @@
 import type { Readable } from "stream";
+import type { ThreadType } from "./enums";
 
 export interface Attachment {
   type:
@@ -58,6 +59,12 @@ export interface FriendSummary {
   gender?: string;
 }
 
+export interface CursorPage<T> {
+  items: T[];
+  nextCursor?: string;
+  hasMore: boolean;
+}
+
 export interface FriendsListPage {
   friends: FriendSummary[];
   nextCursor?: string;
@@ -66,6 +73,7 @@ export interface FriendsListPage {
 
 export interface ThreadSummary {
   threadID: string;
+  threadType: ThreadType;
   name: string | null;
   isGroup: boolean;
   participantIDs: string[];

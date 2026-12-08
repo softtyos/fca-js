@@ -32,8 +32,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "verify:bytenode-guard": "node scripts/verify-static-imports.js",
-    "docs:dev": "vitepress dev docs",
-    "docs:build": "vitepress build docs",
+    "docs:gen": "node scripts/generate-docs.js",
+    "docs:dev": "npm run docs:gen && vitepress dev docs",
+    "docs:build": "npm run docs:gen && vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "check-all": "npm run typecheck && npm run verify:bytenode-guard && npm run test && npm run build",
     "prepublishOnly": "npm run check-all"

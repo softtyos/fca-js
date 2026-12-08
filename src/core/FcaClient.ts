@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { FcaError, ValidationError } from "../errors/FcaError";
 import { defaultLogger, type Logger } from "../logger/Logger";
 import { parseBootstrapHtml } from "../protocol/bootstrapParser";
-import { ProtocolRegistry } from "../protocol/docIds";
+import { ProtocolRegistry, type DocIdKey, type TaskLabelKey } from "../protocol/docIds";
 import { FB_ENDPOINTS } from "../protocol/endpoints";
 import { DedupeCache } from "../realtime/DedupeCache";
 import { MqttTransport } from "../realtime/MqttTransport";
@@ -508,5 +508,21 @@ export class FcaClient {
 
   public deleteNote(noteId: string): Promise<unknown> {
     return this.apis.deleteNote(noteId);
+  }
+
+  public callGraphQL<T = Record<string, unknown>>(
+    docIdOrKey: DocIdKey | string,
+    variables: Record<string, unknown> = {}
+  ): Promise<T> {
+    return this.apis.callGraphQL<T>(docIdOrKey, variables);
+  }
+
+  public callLightspeed(
+    taskLabelOrKey: TaskLabelKey | string,
+    payload: Record<string, unknown>,
+    queueName: string,
+    timeoutMs?: number
+  ): Promise<unknown> {
+    return this.apis.callLightspeed(taskLabelOrKey, payload, queueName, timeoutMs);
   }
 }
