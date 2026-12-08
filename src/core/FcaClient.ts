@@ -60,6 +60,7 @@ export class FcaClient {
       timeoutMs: 30_000,
       maxRetries: 3,
       mqttRequestTimeoutMs: 15_000,
+      dtsgRefreshIntervalMs: 12 * 60 * 60 * 1000,
       dedupeMaxSize: 2000,
       dedupeTtlMs: 10 * 60 * 1000,
       ...options,
@@ -133,6 +134,42 @@ export class FcaClient {
     return this.cookieVault.exportAppState();
   }
 
+  private dtsgRefreshTimer?: ReturnType<typeof setInterval>;
+
+  private startDtsgAutoRefresh(): void {
+    this.timerRegistry.clearInterval(this.dtsgRefreshTimer);
+    this.dtsgRefreshTimer = undefined;
+    const intervalMs = this.options.dtsgRefreshIntervalMs ?? 0;
+    if (intervalMs <= 0) return;
+
+    this.dtsgRefreshTimer = this.timerRegistry.setInterval(() => {
+      void this.refreshDtsg().catch((err) => {
+        this.logger.warn("Scheduled fb_dtsg refresh failed", { error: String(err) });
+      });
+    }, intervalMs);
+  }
+
+  /**
+   * Refreshes fb_dtsg & jazoest tokens in-place without disconnecting MQTT.
+   * Ideal for 24/7 daemons running longer than 24–48 hours.
+   */
+  public async refreshDtsg(): Promise<{ fbDtsg: string; jazoest: string }> {
+    if (this.destroyed) {
+      throw new ValidationError("Cannot refresh fb_dtsg on a destroyed FcaClient instance");
+    }
+    const res = await this.httpClient.get<string>(`${FB_ENDPOINTS.WWW_BASE}/`, undefined, {
+      headers: this.browserProfile.getNavigationHeaders(),
+    });
+    const bootstrap = parseBootstrapHtml(res.data, this.context.userId || undefined);
+    this.context.fbDtsg = bootstrap.fbDtsg;
+    this.context.jazoest = bootstrap.jazoest;
+    if (bootstrap.revision !== undefined) {
+      this.context.revision = bootstrap.revision;
+    }
+    this.logger.debug("Refreshed fb_dtsg token successfully");
+    return { fbDtsg: this.context.fbDtsg, jazoest: this.context.jazoest };
+  }
+
   /**
    * Authenticates the instance using AppState cookies only (zero disk I/O).
    */
@@ -160,6 +197,8 @@ export class FcaClient {
     if (bootstrap.revision !== undefined) {
       this.context.revision = bootstrap.revision;
     }
+
+    this.startDtsgAutoRefresh();
 
     return {
       userId: this.context.userId,

@@ -166,4 +166,22 @@ describe("v4.0.1 Production CRM features", () => {
     timers.clearAll();
     transport.destroy();
   });
+
+  it("refreshes fb_dtsg & jazoest in-place via refreshDtsg() without leaking timers", async () => {
+    const client = new FcaClient({ dtsgRefreshIntervalMs: 60_000 });
+    client.context.userId = "100027295904383";
+    client.context.fbDtsg = "OLD_TOKEN";
+
+    vi.spyOn(client.httpClient, "get").mockResolvedValue({
+      data: `<script type="application/json">{"DTSGInitialData":{"token":"NEW_TOKEN_247"},"CurrentUserInitialData":{"USER_ID":"100027295904383"}}</script>`,
+    } as never);
+
+    const refreshed = await client.refreshDtsg();
+    expect(refreshed.fbDtsg).toBe("NEW_TOKEN_247");
+    expect(client.context.fbDtsg).toBe("NEW_TOKEN_247");
+    expect(client.context.jazoest.startsWith("2")).toBe(true);
+
+    await client.destroy();
+    expect(client.timerRegistry.activeCount).toBe(0);
+  });
 });

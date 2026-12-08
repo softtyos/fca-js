@@ -33,6 +33,7 @@ export interface FcaClientOptions {
   autoReconnect?: boolean;
   keepAliveSec?: number;
   mqttRequestTimeoutMs?: number;
+  dtsgRefreshIntervalMs?: number;
   dedupeMaxSize?: number;
   dedupeTtlMs?: number;
   pageId?: string;
