@@ -58,4 +58,9 @@ export interface ProtocolOverrides {
     versionId?: string;
     taskLabels?: Partial<Record<string, string>>;
   };
+  mqtt?: {
+    appId?: string;
+    capabilities?: number;
+    endpointCapabilities?: number;
+  };
 }

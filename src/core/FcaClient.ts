@@ -18,7 +18,15 @@ import type {
   FcaClientOptions,
 } from "../types/client";
 import type { FcaEvent } from "../types/events";
-import type { SendMessagePayload, SendMessageResult, ThreadHistoryPage, ThreadSummary, UserProfile } from "../types/models";
+import type {
+  FriendSummary,
+  FriendsListPage,
+  SendMessagePayload,
+  SendMessageResult,
+  ThreadHistoryPage,
+  ThreadSummary,
+  UserProfile,
+} from "../types/models";
 import { SessionContext } from "./SessionContext";
 import { buildStaticApiRegistry, type FcaApiMethods } from "./apis";
 
@@ -196,7 +204,20 @@ export class FcaClient {
       selfListen: this.options.selfListen,
       listenEvents: this.options.listenEvents,
       requestTimeoutMs: this.options.mqttRequestTimeoutMs,
+      mqttAppId: this.protocol.mqttAppId,
+      mqttCapabilities: this.protocol.mqttCapabilities,
+      mqttEndpointCapabilities: this.protocol.mqttEndpointCapabilities,
+      lightspeedVersionId: this.protocol.versionId,
+      onVerifySession: async () => {
+        await this.httpClient.get<string>(`${FB_ENDPOINTS.WWW_BASE}/`, undefined, {
+          headers: this.browserProfile.getNavigationHeaders(),
+        });
+      },
       logger: this.logger,
+    });
+
+    transport.on("fatal", (err: FcaError) => {
+      this.handleFatalError(err);
     });
 
     transport.on("state", (state: ConnectionState) => {
@@ -332,12 +353,80 @@ export class FcaClient {
     return this.apis.changeThreadEmoji(threadID, emoji);
   }
 
+  public createGroup(userIds: string[], title?: string): Promise<{ threadID: string }> {
+    return this.apis.createGroup(userIds, title);
+  }
+
+  public addUserToGroup(userIds: string | string[], threadID: string): Promise<void> {
+    return this.apis.addUserToGroup(userIds, threadID);
+  }
+
+  public removeUserFromGroup(userId: string, threadID: string): Promise<void> {
+    return this.apis.removeUserFromGroup(userId, threadID);
+  }
+
+  public changeAdminStatus(
+    threadID: string,
+    adminIds: string | string[],
+    isAdmin: boolean
+  ): Promise<void> {
+    return this.apis.changeAdminStatus(threadID, adminIds, isAdmin);
+  }
+
+  public muteThread(threadID: string, muteSeconds: number): Promise<void> {
+    return this.apis.muteThread(threadID, muteSeconds);
+  }
+
+  public archiveThread(threadID: string, archive: boolean): Promise<void> {
+    return this.apis.archiveThread(threadID, archive);
+  }
+
+  public deleteThread(threadID: string): Promise<void> {
+    return this.apis.deleteThread(threadID);
+  }
+
   public getUserInfo(userIds: string | string[]): Promise<Record<string, UserProfile>> {
     return this.apis.getUserInfo(userIds);
   }
 
   public resolvePhotoUrl(photoId: string): Promise<string | null> {
     return this.apis.resolvePhotoUrl(photoId);
+  }
+
+  public searchUsers(query: string, limit = 20): Promise<FriendSummary[]> {
+    return this.apis.searchUsers(query, limit);
+  }
+
+  public blockUser(userId: string, block: boolean): Promise<void> {
+    return this.apis.blockUser(userId, block);
+  }
+
+  public getFriendsList(limit = 50, cursor?: string): Promise<FriendsListPage> {
+    return this.apis.getFriendsList(limit, cursor);
+  }
+
+  public getFriendRequests(limit = 20): Promise<FriendSummary[]> {
+    return this.apis.getFriendRequests(limit);
+  }
+
+  public getFriendSuggestions(limit = 20): Promise<FriendSummary[]> {
+    return this.apis.getFriendSuggestions(limit);
+  }
+
+  public sendFriendRequest(userId: string): Promise<void> {
+    return this.apis.sendFriendRequest(userId);
+  }
+
+  public acceptFriendRequest(userId: string): Promise<void> {
+    return this.apis.acceptFriendRequest(userId);
+  }
+
+  public deleteFriendRequest(userId: string): Promise<void> {
+    return this.apis.deleteFriendRequest(userId);
+  }
+
+  public unfriend(userId: string): Promise<void> {
+    return this.apis.unfriend(userId);
   }
 
   public followUser(userId: string, follow = true): Promise<unknown> {

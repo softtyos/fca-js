@@ -41,10 +41,27 @@ export interface UserProfile {
 
 export interface ThreadParticipant {
   id: string;
-  name?: string;
+  name: string;
   shortName?: string;
   profileUrl?: string;
   avatarUrl?: string;
+  gender?: string;
+  isFriend?: boolean;
+}
+
+export interface FriendSummary {
+  userId: string;
+  name: string;
+  avatarUrl?: string;
+  profileUrl?: string;
+  mutualFriendsCount?: number;
+  gender?: string;
+}
+
+export interface FriendsListPage {
+  friends: FriendSummary[];
+  nextCursor?: string;
+  hasMore: boolean;
 }
 
 export interface ThreadSummary {

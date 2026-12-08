@@ -6,6 +6,7 @@ import { FcaError, MqttDisconnectedError } from "../errors/FcaError";
 import type { Logger } from "../logger/Logger";
 import { defaultLogger } from "../logger/Logger";
 import { FB_ENDPOINTS } from "../protocol/endpoints";
+import { MQTT_CONSTANTS, LIGHTSPEED_CONSTANTS } from "../protocol/docIds";
 import { parseMessageDelta } from "../protocol/parsers/messageDeltaParser";
 import type { BrowserProfile } from "../transport/BrowserProfile";
 import type { CookieVault } from "../transport/CookieVault";
@@ -29,6 +30,11 @@ export interface MqttTransportOptions {
   selfListen?: boolean;
   listenEvents?: boolean;
   requestTimeoutMs?: number;
+  mqttAppId?: string;
+  mqttCapabilities?: number;
+  mqttEndpointCapabilities?: number;
+  lightspeedVersionId?: string;
+  onVerifySession?: () => Promise<void>;
   logger?: Logger;
 }
 
@@ -71,10 +77,14 @@ export class MqttTransport extends EventEmitter {
   private ws?: WebSocket;
   private state: ConnectionState = "idle";
   private reconnectAttempts = 0;
+  private closeTimestamps: number[] = [];
   private fatalStopped = false;
   private destroyed = false;
   private reqCounter = 1;
   private irisSeqId?: string;
+
+  private static readonly CLOSE_WINDOW_MS = 2 * 60 * 1000;
+  private static readonly MAX_CONSECUTIVE_CLOSES = 3;
 
   constructor(opts: MqttTransportOptions) {
     super();
@@ -132,10 +142,10 @@ export class MqttTransport extends EventEmitter {
       fg: false,
       d: `fca_${sessionId.toString(36)}`,
       ct: "websocket",
-      aid: "219994525426954",
+      aid: this.opts.mqttAppId ?? MQTT_CONSTANTS.MQTT_APP_ID,
       mqtt_sid: "",
-      cp: 3,
-      ecp: 10,
+      cp: this.opts.mqttCapabilities ?? MQTT_CONSTANTS.MQTT_CAPABILITIES,
+      ecp: this.opts.mqttEndpointCapabilities ?? MQTT_CONSTANTS.MQTT_ENDPOINT_CAPABILITIES,
       st: [],
       pm: [],
       dc: "",
@@ -184,6 +194,23 @@ export class MqttTransport extends EventEmitter {
           ...(this.irisSeqId ? { initial_titan_sequence_id: this.irisSeqId } : {}),
         };
         client.publish("/messenger_sync_create_queue", JSON.stringify(queuePayload), { qos: 0 });
+        client.publish(
+          "/ls_app_settings",
+          JSON.stringify({
+            ls_fdid: "",
+            ls_sv: this.opts.lightspeedVersionId ?? LIGHTSPEED_CONSTANTS.VERSION_ID,
+          }),
+          { qos: 0 }
+        );
+        client.publish(
+          "/ls_foreground_state",
+          JSON.stringify({
+            inForegroundApp: true,
+            inForegroundDevice: true,
+            keepAliveTimeout: this.opts.keepAliveSec ?? 60,
+          }),
+          { qos: 0 }
+        );
 
         if (!settled) {
           settled = true;
@@ -204,17 +231,45 @@ export class MqttTransport extends EventEmitter {
       });
 
       client.on("close", () => {
-        this.rejectAllPending("MQTT connection closed");
-        if (this.destroyed || this.fatalStopped) {
-          this.setState(this.destroyed ? "destroyed" : "disconnected");
-          return;
-        }
-        this.setState("disconnected");
-        if (this.opts.autoReconnect !== false) {
-          this.scheduleReconnect();
-        }
+        void this.handleConnectionClose();
       });
     });
+  }
+
+  public async handleConnectionClose(): Promise<void> {
+    this.rejectAllPending("MQTT connection closed");
+    if (this.destroyed || this.fatalStopped) {
+      this.setState(this.destroyed ? "destroyed" : "disconnected");
+      return;
+    }
+
+    this.setState("disconnected");
+
+    const now = Date.now();
+    this.closeTimestamps = this.closeTimestamps.filter(
+      (ts) => now - ts <= MqttTransport.CLOSE_WINDOW_MS
+    );
+    this.closeTimestamps.push(now);
+
+    if (
+      this.closeTimestamps.length >= MqttTransport.MAX_CONSECUTIVE_CLOSES &&
+      this.opts.onVerifySession
+    ) {
+      this.closeTimestamps = [];
+      try {
+        await this.opts.onVerifySession();
+      } catch (err) {
+        if (err instanceof FcaError && err.isFatal) {
+          this.stopOnFatalError();
+          this.emit("fatal", err);
+          return;
+        }
+      }
+    }
+
+    if (!this.destroyed && !this.fatalStopped && this.opts.autoReconnect !== false) {
+      this.scheduleReconnect();
+    }
   }
 
   private scheduleReconnect(): void {

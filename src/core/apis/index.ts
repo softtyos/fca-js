@@ -1,4 +1,5 @@
 import type { SessionContext } from "../SessionContext";
+import { createFriendApis } from "./friends";
 import { createMessagingApis } from "./messaging";
 import { createSocialApis } from "./social";
 import { createThreadApis } from "./threads";
@@ -7,6 +8,7 @@ import { createUserApis } from "./users";
 export type FcaApiMethods = ReturnType<typeof createMessagingApis> &
   ReturnType<typeof createThreadApis> &
   ReturnType<typeof createUserApis> &
+  ReturnType<typeof createFriendApis> &
   ReturnType<typeof createSocialApis>;
 
 /**
@@ -17,6 +19,7 @@ export function buildStaticApiRegistry(ctx: SessionContext): FcaApiMethods {
     ...createMessagingApis(ctx),
     ...createThreadApis(ctx),
     ...createUserApis(ctx),
+    ...createFriendApis(ctx),
     ...createSocialApis(ctx),
   };
 }

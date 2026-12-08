@@ -24,11 +24,15 @@ export const DEFAULT_DOC_IDS = {
   STICKER_TRENDING: "24151467751156443",
 
   // Social / Friends / Stories / Posts
+  FRIENDS_LIST: "24284308334517545",
   FRIEND_REQUESTS_LIST: "9103543533085580",
   FRIEND_REQUEST_ACCEPT: "24630768433181357",
   FRIEND_REQUEST_DELETE: "24492266383698794",
   FRIEND_SUGGESTIONS: "9917809191634193",
   FRIEND_SEND_REQUEST: "23982103144788355",
+  FRIEND_UNFRIEND: "24529727049989027",
+  USER_SEARCH: "24256145360679424",
+  USER_PROFILE_LOOKUP: "24476152988667397",
   FOLLOW_USER: "25472099855769847",
   STORY_REACT: "9697491553691692",
   STORY_REPLY: "24226878183562473",
@@ -70,6 +74,12 @@ export const LIGHTSPEED_CONSTANTS = {
   },
 } as const;
 
+export const MQTT_CONSTANTS = {
+  MQTT_APP_ID: "219994525426954",
+  MQTT_CAPABILITIES: 3,
+  MQTT_ENDPOINT_CAPABILITIES: 10,
+} as const;
+
 export type DocIdKey = keyof typeof DEFAULT_DOC_IDS;
 export type TaskLabelKey = keyof typeof LIGHTSPEED_CONSTANTS.TASK_LABELS;
 
@@ -77,6 +87,9 @@ export class ProtocolRegistry {
   private readonly docIds: Record<string, string>;
   public readonly appId: string;
   public readonly versionId: string;
+  public readonly mqttAppId: string;
+  public readonly mqttCapabilities: number;
+  public readonly mqttEndpointCapabilities: number;
   private readonly taskLabels: Record<string, string>;
 
   constructor(overrides?: ProtocolOverrides) {
@@ -91,6 +104,10 @@ export class ProtocolRegistry {
 
     this.appId = overrides?.lightspeed?.appId ?? LIGHTSPEED_CONSTANTS.APP_ID;
     this.versionId = overrides?.lightspeed?.versionId ?? LIGHTSPEED_CONSTANTS.VERSION_ID;
+    this.mqttAppId = overrides?.mqtt?.appId ?? MQTT_CONSTANTS.MQTT_APP_ID;
+    this.mqttCapabilities = overrides?.mqtt?.capabilities ?? MQTT_CONSTANTS.MQTT_CAPABILITIES;
+    this.mqttEndpointCapabilities =
+      overrides?.mqtt?.endpointCapabilities ?? MQTT_CONSTANTS.MQTT_ENDPOINT_CAPABILITIES;
 
     this.taskLabels = { ...LIGHTSPEED_CONSTANTS.TASK_LABELS };
     if (overrides?.lightspeed?.taskLabels) {
