@@ -59,14 +59,28 @@ export class FcaClient {
       keepAliveSec: 60,
       timeoutMs: 30_000,
       maxRetries: 3,
+      minRequestIntervalMs: 0,
+      requestJitterMs: 0,
       mqttRequestTimeoutMs: 15_000,
-      dtsgRefreshIntervalMs: 12 * 60 * 60 * 1000,
+      dtsgRefreshIntervalMs: 0,
+      dtsgRefreshJitterMs: 0,
+      strictFingerprint: false,
       dedupeMaxSize: 2000,
       dedupeTtlMs: 10 * 60 * 1000,
       ...options,
     });
 
     this.logger = this.options.logger ?? defaultLogger;
+    if (!this.options.userAgent || this.options.userAgent.trim().length === 0) {
+      if (this.options.strictFingerprint) {
+        throw new ValidationError(
+          "userAgent is required when strictFingerprint is enabled. Pass the account's real browser User-Agent."
+        );
+      }
+      this.logger.warn(
+        "No userAgent provided; pass a fixed browser userAgent per account to reduce checkpoint risk"
+      );
+    }
     this.browserProfile = new BrowserProfile({
       userAgent: this.options.userAgent,
       acceptLanguage: this.options.acceptLanguage,
@@ -89,6 +103,8 @@ export class FcaClient {
       proxy: this.options.proxy,
       timeoutMs: this.options.timeoutMs,
       maxRetries: this.options.maxRetries,
+      minRequestIntervalMs: this.options.minRequestIntervalMs,
+      requestJitterMs: this.options.requestJitterMs,
       logger: this.logger,
       onFatalError: (err) => this.handleFatalError(err),
     });
@@ -134,19 +150,29 @@ export class FcaClient {
     return this.cookieVault.exportAppState();
   }
 
-  private dtsgRefreshTimer?: ReturnType<typeof setInterval>;
+  private dtsgRefreshTimer?: ReturnType<typeof setTimeout>;
 
   private startDtsgAutoRefresh(): void {
-    this.timerRegistry.clearInterval(this.dtsgRefreshTimer);
+    this.timerRegistry.clearTimeout(this.dtsgRefreshTimer);
     this.dtsgRefreshTimer = undefined;
     const intervalMs = this.options.dtsgRefreshIntervalMs ?? 0;
     if (intervalMs <= 0) return;
 
-    this.dtsgRefreshTimer = this.timerRegistry.setInterval(() => {
-      void this.refreshDtsg().catch((err) => {
-        this.logger.warn("Scheduled fb_dtsg refresh failed", { error: String(err) });
-      });
-    }, intervalMs);
+    const scheduleNext = () => {
+      const jitterMs = this.options.dtsgRefreshJitterMs ?? 0;
+      const jitter = jitterMs > 0 ? Math.floor(Math.random() * (jitterMs + 1)) : 0;
+      this.dtsgRefreshTimer = this.timerRegistry.setTimeout(() => {
+        void this.refreshDtsg()
+          .catch((err) => {
+            this.logger.warn("Scheduled fb_dtsg refresh failed", { error: String(err) });
+          })
+          .finally(() => {
+            if (!this.destroyed) scheduleNext();
+          });
+      }, intervalMs + jitter);
+    };
+
+    scheduleNext();
   }
 
   /**

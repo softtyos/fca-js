@@ -22,9 +22,22 @@ export type ConnectionState =
 export interface FcaClientOptions {
   proxy?: string;
   userAgent?: string;
+  /**
+   * When true, throws ValidationError if `userAgent` is not explicitly provided.
+   * Recommended in production so every account uses its real, pinned browser User-Agent.
+   */
+  strictFingerprint?: boolean;
   acceptLanguage?: string;
   timeoutMs?: number;
   maxRetries?: number;
+  /**
+   * Optional per-instance minimum delay (ms) between consecutive HTTP requests. Default: 0 (disabled).
+   */
+  minRequestIntervalMs?: number;
+  /**
+   * Optional random jitter (ms) added on top of `minRequestIntervalMs`. Default: 0.
+   */
+  requestJitterMs?: number;
   autoMarkRead?: boolean;
   autoMarkDelivery?: boolean;
   updatePresence?: boolean;
@@ -33,7 +46,14 @@ export interface FcaClientOptions {
   autoReconnect?: boolean;
   keepAliveSec?: number;
   mqttRequestTimeoutMs?: number;
+  /**
+   * Optional interval (ms) to auto-refresh fb_dtsg & jazoest. Default: 0 (disabled; call `client.refreshDtsg()` or opt-in explicitly).
+   */
   dtsgRefreshIntervalMs?: number;
+  /**
+   * Optional random jitter (ms) added to `dtsgRefreshIntervalMs`. Default: 0.
+   */
+  dtsgRefreshJitterMs?: number;
   dedupeMaxSize?: number;
   dedupeTtlMs?: number;
   pageId?: string;

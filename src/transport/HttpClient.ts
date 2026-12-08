@@ -14,6 +14,8 @@ export interface HttpClientOptions {
   proxy?: string;
   timeoutMs?: number;
   maxRetries?: number;
+  minRequestIntervalMs?: number;
+  requestJitterMs?: number;
   logger?: Logger;
   onFatalError?: (err: FcaError) => void;
 }
@@ -40,6 +42,10 @@ export class HttpClient {
   private readonly cookieVault: CookieVault;
   private readonly browserProfile: BrowserProfile;
   private readonly maxRetries: number;
+  private readonly minRequestIntervalMs: number;
+  private readonly requestJitterMs: number;
+  private lastRequestAt = 0;
+  private pacingQueue: Promise<void> = Promise.resolve();
   private readonly logger: Logger;
   private readonly onFatalError?: (err: FcaError) => void;
   public readonly proxyUrl?: string;
@@ -49,6 +55,8 @@ export class HttpClient {
     this.browserProfile = options.browserProfile;
     this.proxyUrl = options.proxy;
     this.maxRetries = options.maxRetries ?? 3;
+    this.minRequestIntervalMs = Math.max(0, options.minRequestIntervalMs ?? 0);
+    this.requestJitterMs = Math.max(0, options.requestJitterMs ?? 0);
     this.logger = options.logger ?? defaultLogger;
     this.onFatalError = options.onFatalError;
 
@@ -114,7 +122,30 @@ export class HttpClient {
     });
   }
 
+  private async waitForPacingSlot(): Promise<void> {
+    if (this.minRequestIntervalMs <= 0 && this.requestJitterMs <= 0) return;
+    const prev = this.pacingQueue;
+    let release!: () => void;
+    this.pacingQueue = new Promise<void>((r) => {
+      release = r;
+    });
+    await prev;
+    try {
+      const jitter =
+        this.requestJitterMs > 0 ? Math.floor(Math.random() * (this.requestJitterMs + 1)) : 0;
+      const targetInterval = this.minRequestIntervalMs + jitter;
+      const elapsed = Date.now() - this.lastRequestAt;
+      if (this.lastRequestAt > 0 && elapsed < targetInterval) {
+        await new Promise((r) => setTimeout(r, targetInterval - elapsed));
+      }
+      this.lastRequestAt = Date.now();
+    } finally {
+      release();
+    }
+  }
+
   private async requestWithRetry<T>(fn: () => Promise<AxiosResponse<T>>): Promise<AxiosResponse<T>> {
+    await this.waitForPacingSlot();
     let attempt = 0;
     while (true) {
       try {
