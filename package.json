@@ -1,6 +1,6 @@
 {
   "name": "@softtynet/fca-js",
-  "version": "4.0.0",
+  "version": "4.0.1",
   "description": "Enterprise-grade Facebook Messenger Protocol SDK (TypeScript, CommonJS, Multi-Account Isolated, Zero-Port, Bytenode-Compatible)",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
