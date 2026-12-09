@@ -239,6 +239,36 @@ export class FcaClient {
     };
   }
 
+  private async fetchSyncSequenceId(): Promise<string | undefined> {
+    try {
+      const res = await this.httpClient.postForm<string>(FB_ENDPOINTS.GRAPHQL_BATCH, {
+        ...this.context.getBaseForm(),
+        queries: JSON.stringify({
+          o0: {
+            doc_id: this.protocol.getDocId("MQTT_SEQ_ID_SYNC"),
+            query_params: {
+              limit: 1,
+              before: null,
+              tags: ["INBOX"],
+              includeDeliveryReceipts: false,
+              includeSeqID: true,
+            },
+          },
+        }),
+      });
+      const text = typeof res.data === "string" ? res.data : JSON.stringify(res.data);
+      const match = text.match(/"sync_sequence_id"\s*:\s*"(\d+)"/);
+      if (match && match[1]) {
+        this.context.irisSeqId = match[1];
+        this.logger.debug("Fetched MQTT sync_sequence_id", { irisSeqId: match[1] });
+        return match[1];
+      }
+    } catch (err) {
+      this.logger.warn("Failed to fetch MQTT sync_sequence_id", { error: String(err) });
+    }
+    return undefined;
+  }
+
   /**
    * Connects the MQTT realtime transport and begins emitting events immediately (non-blocking).
    */
@@ -248,6 +278,11 @@ export class FcaClient {
     }
     if (!this.context.userId) {
       throw new ValidationError("Must call loginWithAppState() before startListening()");
+    }
+
+    // Facebook requires initial_titan_sequence_id in /messenger_sync_create_queue to push /t_ms deltas.
+    if (!this.context.irisSeqId) {
+      await this.fetchSyncSequenceId();
     }
 
     if (this.context.mqttTransport) {

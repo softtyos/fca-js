@@ -191,6 +191,7 @@ export class MqttTransport extends EventEmitter {
           delta_batch_size: 500,
           encoding: "JSON",
           entity_fbid: this.opts.userId,
+          device_params: null,
           ...(this.irisSeqId ? { initial_titan_sequence_id: this.irisSeqId } : {}),
         };
         client.publish("/messenger_sync_create_queue", JSON.stringify(queuePayload), { qos: 0 });
@@ -309,11 +310,14 @@ export class MqttTransport extends EventEmitter {
 
       if (topic === "/t_ms") {
         const parsed = JSON.parse(text) as {
-          lastIssuedSeqId?: string;
+          lastIssuedSeqId?: string | number;
+          firstDeltaSeqId?: string | number;
           deltas?: unknown[];
         };
         if (parsed.lastIssuedSeqId) {
           this.irisSeqId = String(parsed.lastIssuedSeqId);
+        } else if (parsed.firstDeltaSeqId && Array.isArray(parsed.deltas)) {
+          this.irisSeqId = String(Number(parsed.firstDeltaSeqId) + parsed.deltas.length - 1);
         }
         if (Array.isArray(parsed.deltas)) {
           for (const delta of parsed.deltas) {
