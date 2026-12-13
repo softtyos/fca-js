@@ -3,6 +3,8 @@ import type { Attachment } from "./models";
 export interface IncomingMessageEvent {
   type: "message" | "message_reply";
   senderID: string;
+  senderName?: string;
+  senderAvatar?: string;
   threadID: string;
   messageID: string;
   offlineThreadingId?: string;

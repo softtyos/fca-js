@@ -84,6 +84,7 @@ export interface ThreadSummary {
   snippet: string;
   snippetSender?: string;
   imageSrc?: string | null;
+  thumbSrc?: string | null;
   emoji?: string | null;
   color?: string | null;
   nicknames?: Record<string, string>;

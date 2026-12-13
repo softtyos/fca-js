@@ -21,6 +21,36 @@ function extractThreadId(threadKey: Record<string, unknown>): string {
   return formatId(threadKey.threadFbId ?? threadKey.otherUserFbId ?? "");
 }
 
+function extractSenderMeta(
+  delta: Record<string, unknown>,
+  meta: Record<string, unknown>
+): { senderName?: string; senderAvatar?: string } {
+  const actor = asRecord(delta.actor ?? meta.actor ?? delta.sender ?? meta.sender);
+  const nameCandidates = [
+    meta.actorName,
+    delta.senderName,
+    actor.name,
+    actor.short_name,
+  ];
+  const avatarCandidates = [
+    meta.actorAvatar,
+    delta.senderAvatar,
+    asRecord(actor.profile_picture).uri,
+    asRecord(actor.big_image_src).uri,
+    actor.avatar,
+    actor.thumbSrc,
+  ];
+
+  const senderName = nameCandidates.find(
+    (v): v is string => typeof v === "string" && v.trim().length > 0
+  );
+  const senderAvatar = avatarCandidates.find(
+    (v): v is string => typeof v === "string" && v.trim().length > 0
+  );
+
+  return { senderName, senderAvatar };
+}
+
 function parseMentions(data: Record<string, unknown>, body: string): Record<string, string> {
   const mentions: Record<string, string> = {};
   const rawPrng = data.prng;
@@ -61,10 +91,13 @@ export function parseMessageDelta(delta: unknown): FcaEvent | null {
     const threadID = extractThreadId(threadKey);
     const senderID = formatId(meta.actorFbId);
     const messageID = String(meta.messageId ?? "");
+    const { senderName, senderAvatar } = extractSenderMeta(d, meta);
 
     const event: IncomingMessageEvent = {
       type: "message",
       senderID,
+      ...(senderName ? { senderName } : {}),
+      ...(senderAvatar ? { senderAvatar } : {}),
       threadID,
       messageID,
       offlineThreadingId: meta.offlineThreadingId ? String(meta.offlineThreadingId) : undefined,
@@ -122,10 +155,13 @@ export function parseMessageDelta(delta: unknown): FcaEvent | null {
           const body = typeof msg.body === "string" ? msg.body : "";
           const replied = asRecord(reply.repliedToMessage);
           const repliedMeta = asRecord(replied.messageMetadata);
+          const { senderName, senderAvatar } = extractSenderMeta(msg, meta);
 
           const replyEvent: IncomingMessageEvent = {
             type: "message_reply",
             senderID: formatId(meta.actorFbId),
+            ...(senderName ? { senderName } : {}),
+            ...(senderAvatar ? { senderAvatar } : {}),
             threadID: extractThreadId(tk),
             messageID: String(meta.messageId ?? ""),
             offlineThreadingId: meta.offlineThreadingId ? String(meta.offlineThreadingId) : undefined,
