@@ -36,9 +36,13 @@ export function parseThreadSummary(raw: unknown, selfUserId?: string): ThreadSum
   const isGroup = Boolean(threadKey.thread_fbid) || t.thread_type === "GROUP";
 
   const allParticipants = asRecord(t.all_participants);
-  const nodes = Array.isArray(allParticipants.nodes) ? allParticipants.nodes : [];
+  const rawParticipantNodes: unknown[] = Array.isArray(allParticipants.nodes)
+    ? allParticipants.nodes
+    : Array.isArray(allParticipants.edges)
+      ? allParticipants.edges.map((e) => asRecord(e).node ?? e)
+      : [];
   const participantIDs: string[] = [];
-  const participants: ThreadParticipant[] = nodes.map((n) => {
+  const participants: ThreadParticipant[] = rawParticipantNodes.map((n) => {
     const nodeRec = asRecord(n);
     const actor = nodeRec.messaging_actor ? asRecord(nodeRec.messaging_actor) : nodeRec;
     const id = String(actor.id ?? "");
