@@ -1,11 +1,39 @@
 import {
   AccountRestrictedError,
   CheckpointError,
+  type CheckpointType,
   FcaError,
   NetworkError,
   RateLimitError,
   SessionExpiredError,
 } from "./FcaError";
+
+export function detectCheckpointSubtype(urlOrText: string): CheckpointType {
+  const s = urlOrText.toLowerCase();
+  if (
+    s.includes("828281030927956") ||
+    s.includes("/checkpoint/956") ||
+    s.includes("code_956") ||
+    /\b956\b/.test(s)
+  ) {
+    return "956_account_locked";
+  }
+  if (
+    s.includes("1501092823525282") ||
+    s.includes("/checkpoint/282") ||
+    s.includes("code_282") ||
+    /\b282\b/.test(s)
+  ) {
+    return "282_human_verification";
+  }
+  if (s.includes("approvals_code") || s.includes("two_step_verification") || s.includes("two-factor")) {
+    return "2fa_approvals";
+  }
+  if (s.includes("disabled") || s.includes("account has been disabled") || s.includes("vô hiệu hóa")) {
+    return "disabled";
+  }
+  return "unknown";
+}
 
 export interface HttpResponseClassificationInput {
   url?: string;
@@ -53,8 +81,10 @@ export function classifyHtmlResponse(input: HttpResponseClassificationInput): Fc
         lowerHtml.includes("approvals_code") ||
         lowerHtml.includes("name=\"nh\"")))
   ) {
+    const checkpointType = detectCheckpointSubtype(`${url} ${lowerHtml}`);
     return new CheckpointError("Facebook account hit a security checkpoint", {
       fbErrorCode: 1357004,
+      checkpointType,
     });
   }
 
@@ -106,9 +136,11 @@ export function classifyJsonPayload(payload: unknown): FcaError | null {
 
   // Checkpoint
   if (numCode === 1357004 || numCode === 405 || (summary && summary.toLowerCase().includes("checkpoint"))) {
+    const checkpointType = detectCheckpointSubtype(`${String(subcode ?? "")} ${summary ?? ""}`);
     return new CheckpointError(summary ?? "Facebook checkpoint required", {
       fbErrorCode: code as number | string,
       fbErrorSubcode: subcode as number | string | undefined,
+      checkpointType,
     });
   }
 

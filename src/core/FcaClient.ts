@@ -19,12 +19,19 @@ import type {
 } from "../types/client";
 import type { FcaEvent } from "../types/events";
 import type {
+  CursorPage,
+  FacebookCommentSummary,
+  FacebookGroupSummary,
+  FacebookPostSummary,
   FriendSummary,
   FriendsListPage,
+  PostReactionType,
   SendMessagePayload,
   SendMessageResult,
+  SharePostOptions,
   ThreadHistoryPage,
   ThreadSummary,
+  UidLiveCheckResult,
   UserProfile,
 } from "../types/models";
 import { SessionContext } from "./SessionContext";
@@ -509,6 +516,14 @@ export class FcaClient {
     return this.apis.getFriendRequests(limit);
   }
 
+  public getSentFriendRequests(limit = 50, cursor?: string): Promise<FriendsListPage> {
+    return this.apis.getSentFriendRequests(limit, cursor);
+  }
+
+  public cancelSentFriendRequest(userId: string): Promise<void> {
+    return this.apis.cancelSentFriendRequest(userId);
+  }
+
   public getFriendSuggestions(limit = 20): Promise<FriendSummary[]> {
     return this.apis.getFriendSuggestions(limit);
   }
@@ -533,8 +548,20 @@ export class FcaClient {
     return this.apis.followUser(userId, follow);
   }
 
+  public reactToPost(postOrFeedbackId: string, reaction: PostReactionType = "LIKE"): Promise<unknown> {
+    return this.apis.reactToPost(postOrFeedbackId, reaction);
+  }
+
   public commentPost(feedbackId: string, message: string): Promise<unknown> {
     return this.apis.commentPost(feedbackId, message);
+  }
+
+  public replyToComment(commentOrFeedbackId: string, message: string): Promise<unknown> {
+    return this.apis.replyToComment(commentOrFeedbackId, message);
+  }
+
+  public sharePost(postId: string, options?: SharePostOptions): Promise<unknown> {
+    return this.apis.sharePost(postId, options);
   }
 
   public createNote(text: string): Promise<unknown> {
@@ -543,6 +570,75 @@ export class FcaClient {
 
   public deleteNote(noteId: string): Promise<unknown> {
     return this.apis.deleteNote(noteId);
+  }
+
+  public getJoinedGroups(limit = 50, cursor?: string): Promise<CursorPage<FacebookGroupSummary>> {
+    return this.apis.getJoinedGroups(limit, cursor);
+  }
+
+  public searchGroups(keyword: string, limit = 25, cursor?: string): Promise<CursorPage<FacebookGroupSummary>> {
+    return this.apis.searchGroups(keyword, limit, cursor);
+  }
+
+  public getGroupInfo(groupId: string): Promise<FacebookGroupSummary | null> {
+    return this.apis.getGroupInfo(groupId);
+  }
+
+  public joinGroup(groupId: string, answers?: Array<{ questionId: string; answer: string }>): Promise<unknown> {
+    return this.apis.joinGroup(groupId, answers);
+  }
+
+  public leaveGroup(groupId: string): Promise<unknown> {
+    return this.apis.leaveGroup(groupId);
+  }
+
+  public inviteFriendsToGroup(groupId: string, userIds: string[]): Promise<unknown> {
+    return this.apis.inviteFriendsToGroup(groupId, userIds);
+  }
+
+  public getGroupFeed(groupId: string, limit = 15, cursor?: string): Promise<CursorPage<FacebookPostSummary>> {
+    return this.apis.getGroupFeed(groupId, limit, cursor);
+  }
+
+  public likePage(pageId: string, like = true): Promise<unknown> {
+    return this.apis.likePage(pageId, like);
+  }
+
+  public followPage(pageId: string, follow = true): Promise<unknown> {
+    return this.apis.followPage(pageId, follow);
+  }
+
+  public inviteFriendsToLikePage(pageId: string, userIds: string[]): Promise<unknown> {
+    return this.apis.inviteFriendsToLikePage(pageId, userIds);
+  }
+
+  public getPageFeed(pageId: string, limit = 15, cursor?: string): Promise<CursorPage<FacebookPostSummary>> {
+    return this.apis.getPageFeed(pageId, limit, cursor);
+  }
+
+  public getProfileFeed(userId: string, limit = 15, cursor?: string): Promise<CursorPage<FacebookPostSummary>> {
+    return this.apis.getProfileFeed(userId, limit, cursor);
+  }
+
+  public getPostReactors(postOrFeedbackId: string, limit = 50, cursor?: string): Promise<CursorPage<FriendSummary>> {
+    return this.apis.getPostReactors(postOrFeedbackId, limit, cursor);
+  }
+
+  public getPostComments(
+    postOrFeedbackId: string,
+    limit = 50,
+    cursor?: string,
+    includeHidden = true
+  ): Promise<CursorPage<FacebookCommentSummary>> {
+    return this.apis.getPostComments(postOrFeedbackId, limit, cursor, includeHidden);
+  }
+
+  public getGroupMembers(groupId: string, limit = 50, cursor?: string): Promise<CursorPage<FriendSummary>> {
+    return this.apis.getGroupMembers(groupId, limit, cursor);
+  }
+
+  public checkUidLiveStatus(uids: string | string[], concurrency = 10): Promise<UidLiveCheckResult[]> {
+    return this.apis.checkUidLiveStatus(uids, concurrency);
   }
 
   public callGraphQL<T = Record<string, unknown>>(

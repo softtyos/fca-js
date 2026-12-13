@@ -141,3 +141,59 @@ export interface SendMessageResult {
   messageID: string;
   timestamp: number;
 }
+
+export type PostReactionType =
+  | "NONE"
+  | "LIKE"
+  | "LOVE"
+  | "CARE"
+  | "HAHA"
+  | "WOW"
+  | "SAD"
+  | "ANGRY";
+
+export interface SharePostOptions {
+  caption?: string;
+  privacy?: "EVERYONE" | "FRIENDS" | "SELF";
+  targetGroupId?: string;
+}
+
+export interface FacebookGroupSummary {
+  groupId: string;
+  name: string;
+  memberCount?: number;
+  privacy?: string;
+  requiresApproval?: boolean;
+  hasMembershipQuestions?: boolean;
+  url?: string;
+  avatarUrl?: string;
+}
+
+export interface FacebookPostSummary {
+  postId: string;
+  feedbackId?: string;
+  authorId?: string;
+  authorName?: string;
+  text: string;
+  createdTime?: number;
+  reactionCount?: number;
+  commentCount?: number;
+  shareCount?: number;
+  permalinkUrl?: string;
+}
+
+export interface FacebookCommentSummary {
+  commentId: string;
+  feedbackId?: string;
+  authorId: string;
+  authorName: string;
+  text: string;
+  createdTime?: number;
+  isHidden?: boolean;
+}
+
+export interface UidLiveCheckResult {
+  uid: string;
+  status: "live" | "checkpoint_or_die" | "unknown";
+  avatarUrl?: string;
+}

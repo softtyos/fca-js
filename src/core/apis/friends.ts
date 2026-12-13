@@ -168,11 +168,53 @@ export function createFriendApis(ctx: SessionContext) {
     parseFacebookJson(res.data);
   }
 
+  async function getSentFriendRequests(limit = 50, cursor?: string): Promise<FriendsListPage> {
+    const res = await ctx.httpClient.postForm<string>(FB_ENDPOINTS.GRAPHQL, {
+      ...ctx.getBaseForm(),
+      doc_id: ctx.protocol.getDocId("FRIEND_SENT_REQUESTS_LIST"),
+      variables: JSON.stringify({
+        count: limit,
+        cursor: cursor ?? null,
+      }),
+    });
+
+    const parsed = parseFacebookJson(res.data);
+    const friends = parseFriendNodes(parsed, limit);
+    const pageInfo = asRecord(
+      findFirstByPredicate(parsed, (k, v) => k === "page_info" && typeof v === "object" && v !== null)
+    );
+
+    return {
+      friends,
+      nextCursor: typeof pageInfo.end_cursor === "string" ? pageInfo.end_cursor : undefined,
+      hasMore: Boolean(pageInfo.has_next_page),
+    };
+  }
+
+  async function cancelSentFriendRequest(userId: string): Promise<void> {
+    if (!userId) throw new ValidationError("userId is required");
+    const res = await ctx.httpClient.postForm<string>(FB_ENDPOINTS.GRAPHQL, {
+      ...ctx.getBaseForm(),
+      doc_id: ctx.protocol.getDocId("FRIEND_CANCEL_SENT_REQUEST"),
+      variables: JSON.stringify({
+        input: {
+          cancelled_friend_requestee_id: userId,
+          source: "outgoing_requests",
+          actor_id: ctx.userId,
+          client_mutation_id: ctx.generateOfflineThreadingId(),
+        },
+      }),
+    });
+    parseFacebookJson(res.data);
+  }
+
   return {
     getFriendsList,
     getFriendRequests,
+    getSentFriendRequests,
     getFriendSuggestions,
     sendFriendRequest,
+    cancelSentFriendRequest,
     acceptFriendRequest,
     deleteFriendRequest,
     unfriend,

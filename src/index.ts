@@ -21,6 +21,8 @@ export * from "./protocol/parsers/userParser";
 export { BrowserProfile, type BrowserProfileData } from "./transport/BrowserProfile";
 export { CookieVault, type CookiesChangedHandler } from "./transport/CookieVault";
 export { HttpClient, type HttpClientOptions } from "./transport/HttpClient";
+export { createProxyAgents, normalizeProxyUrl, type ProxyAgentPair } from "./transport/proxyAgentFactory";
+export { checkUidLiveStatusBatch } from "./core/apis/health";
 
 export { DedupeCache } from "./realtime/DedupeCache";
 export { TimerRegistry } from "./realtime/TimerRegistry";

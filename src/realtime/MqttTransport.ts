@@ -1,8 +1,8 @@
 import { EventEmitter } from "events";
 import mqtt, { MqttClient } from "mqtt";
 import WebSocket from "ws";
-import { HttpsProxyAgent } from "https-proxy-agent";
 import { FcaError, MqttDisconnectedError } from "../errors/FcaError";
+import { createProxyAgents } from "../transport/proxyAgentFactory";
 import type { Logger } from "../logger/Logger";
 import { defaultLogger } from "../logger/Logger";
 import { FB_ENDPOINTS } from "../protocol/endpoints";
@@ -121,6 +121,7 @@ export class MqttTransport extends EventEmitter {
     const endpoint = urlObj.toString();
 
     const cookieHeader = await this.opts.cookieVault.getCookieHeader(FB_ENDPOINTS.WWW_BASE);
+    const proxyAgents = createProxyAgents(this.opts.proxy);
     const wsOptions: WebSocket.ClientOptions = {
       headers: {
         Cookie: cookieHeader,
@@ -129,9 +130,7 @@ export class MqttTransport extends EventEmitter {
         Referer: `${FB_ENDPOINTS.WWW_BASE}/`,
         Host: urlObj.host,
       },
-      agent: this.opts.proxy
-        ? (new HttpsProxyAgent(this.opts.proxy) as unknown as WebSocket.ClientOptions["agent"])
-        : undefined,
+      agent: proxyAgents?.wsAgent as WebSocket.ClientOptions["agent"],
       handshakeTimeout: 15_000,
     };
 

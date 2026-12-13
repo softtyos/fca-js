@@ -9,6 +9,13 @@ export type FcaErrorCode =
   | "TIMEOUT_ERROR"
   | "VALIDATION_ERROR";
 
+export type CheckpointType =
+  | "282_human_verification"
+  | "956_account_locked"
+  | "2fa_approvals"
+  | "disabled"
+  | "unknown";
+
 export interface FcaErrorOptions {
   code: FcaErrorCode;
   message: string;
@@ -17,6 +24,7 @@ export interface FcaErrorOptions {
   retryAfterMs?: number;
   fbErrorCode?: number | string;
   fbErrorSubcode?: number | string;
+  checkpointType?: CheckpointType;
   cause?: unknown;
 }
 
@@ -58,6 +66,8 @@ export class FcaError extends Error {
 }
 
 export class CheckpointError extends FcaError {
+  public readonly checkpointType: CheckpointType;
+
   constructor(message = "Account requires checkpoint verification", opts: Partial<FcaErrorOptions> = {}) {
     super({
       code: "CHECKPOINT_REQUIRED",
@@ -67,6 +77,7 @@ export class CheckpointError extends FcaError {
       ...opts,
     });
     this.name = "CheckpointError";
+    this.checkpointType = opts.checkpointType ?? "unknown";
   }
 }
 

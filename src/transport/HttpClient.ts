@@ -1,12 +1,12 @@
 import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from "axios";
 import FormData from "form-data";
-import { HttpsProxyAgent } from "https-proxy-agent";
 import { FcaError } from "../errors/FcaError";
 import { classifyHtmlResponse, classifyNetworkError } from "../errors/errorClassifier";
 import type { Logger } from "../logger/Logger";
 import { defaultLogger } from "../logger/Logger";
 import { BrowserProfile } from "./BrowserProfile";
 import { CookieVault } from "./CookieVault";
+import { createProxyAgents } from "./proxyAgentFactory";
 
 export interface HttpClientOptions {
   cookieVault: CookieVault;
@@ -60,14 +60,15 @@ export class HttpClient {
     this.logger = options.logger ?? defaultLogger;
     this.onFatalError = options.onFatalError;
 
-    const proxyAgent = options.proxy ? new HttpsProxyAgent(options.proxy) : undefined;
+    const proxyAgents = createProxyAgents(options.proxy);
+    this.proxyUrl = proxyAgents?.normalizedUrl ?? options.proxy;
 
     this.axiosInstance = axios.create({
       timeout: options.timeoutMs ?? 30_000,
       maxRedirects: 5,
       proxy: false,
-      httpsAgent: proxyAgent,
-      httpAgent: proxyAgent,
+      httpsAgent: proxyAgents?.httpsAgent,
+      httpAgent: proxyAgents?.httpAgent,
       validateStatus: (status) => status >= 200 && status < 400,
     });
 
