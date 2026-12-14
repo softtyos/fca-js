@@ -17,6 +17,7 @@ export class SessionContext {
   public irisSeqId?: string;
   public mqttEndpoint?: string;
   public region?: string;
+  public activeBaseUrl?: string;
   public revision = 1;
   private reqCounter = 1;
 

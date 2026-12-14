@@ -182,6 +182,37 @@ export class FcaClient {
     scheduleNext();
   }
 
+  private async fetchBootstrapWithFallback(cookieUserId?: string) {
+    const defaultHosts = [
+      FB_ENDPOINTS.WWW_BASE,
+      "https://web.facebook.com",
+      "https://mbasic.facebook.com",
+    ];
+    const candidates = this.context.activeBaseUrl
+      ? [this.context.activeBaseUrl, ...defaultHosts.filter((h) => h !== this.context.activeBaseUrl)]
+      : defaultHosts;
+    let lastError: unknown;
+
+    for (const baseUrl of candidates) {
+      try {
+        const res = await this.httpClient.get<string>(`${baseUrl}/`, undefined, {
+          headers: this.browserProfile.getNavigationHeaders(),
+        });
+        const parsed = parseBootstrapHtml(res.data, cookieUserId);
+        this.context.activeBaseUrl = baseUrl;
+        return parsed;
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (!msg.includes("fb_dtsg") && !msg.includes("jazoest")) {
+          throw err;
+        }
+      }
+    }
+
+    throw lastError;
+  }
+
   /**
    * Refreshes fb_dtsg & jazoest tokens in-place without disconnecting MQTT.
    * Ideal for 24/7 daemons running longer than 24–48 hours.
@@ -190,10 +221,7 @@ export class FcaClient {
     if (this.destroyed) {
       throw new ValidationError("Cannot refresh fb_dtsg on a destroyed FcaClient instance");
     }
-    const res = await this.httpClient.get<string>(`${FB_ENDPOINTS.WWW_BASE}/`, undefined, {
-      headers: this.browserProfile.getNavigationHeaders(),
-    });
-    const bootstrap = parseBootstrapHtml(res.data, this.context.userId || undefined);
+    const bootstrap = await this.fetchBootstrapWithFallback(this.context.userId || undefined);
     this.context.fbDtsg = bootstrap.fbDtsg;
     this.context.jazoest = bootstrap.jazoest;
     if (bootstrap.revision !== undefined) {
@@ -216,10 +244,7 @@ export class FcaClient {
       (await this.cookieVault.getCookieValue("i_user")) ??
       (await this.cookieVault.getCookieValue("c_user"));
 
-    const res = await this.httpClient.get<string>(`${FB_ENDPOINTS.WWW_BASE}/`, undefined, {
-      headers: this.browserProfile.getNavigationHeaders(),
-    });
-    const bootstrap = parseBootstrapHtml(res.data, cookieUserId);
+    const bootstrap = await this.fetchBootstrapWithFallback(cookieUserId);
 
     this.context.userId = bootstrap.userId;
     this.context.fbDtsg = bootstrap.fbDtsg;
