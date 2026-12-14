@@ -3,7 +3,16 @@
   "version": "4.1.3",
   "description": "Enterprise-grade Facebook Messenger Protocol SDK (TypeScript, CommonJS, Multi-Account Isolated, Zero-Port, Bytenode-Compatible)",
   "main": "dist/index.js",
+  "module": "dist/esm/index.mjs",
   "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/esm/index.mjs",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
   "files": [
     "dist/",
     "LICENSE-MIT",
@@ -27,7 +36,7 @@
   },
   "scripts": {
     "clean": "rm -rf dist",
-    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "build": "npm run clean && tsc -p tsconfig.build.json && npx --yes esbuild src/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/esm/index.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
