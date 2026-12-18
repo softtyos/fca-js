@@ -38,6 +38,7 @@ export class RealtimeGatewayStream extends EventEmitter {
         Cookie: cookieHeader,
         Origin: FB_ENDPOINTS.WWW_BASE,
         "User-Agent": this.opts.browserProfile.userAgent,
+        "Accept-Language": this.opts.browserProfile.acceptLanguage,
         Host: urlObj.host,
       },
       agent: this.opts.proxy

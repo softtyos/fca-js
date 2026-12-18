@@ -4,6 +4,7 @@ import { FcaError } from "../errors/FcaError";
 import { classifyHtmlResponse, classifyNetworkError } from "../errors/errorClassifier";
 import type { Logger } from "../logger/Logger";
 import { defaultLogger } from "../logger/Logger";
+import type { ProtocolRegistry } from "../protocol/docIds";
 import { BrowserProfile } from "./BrowserProfile";
 import { CookieVault } from "./CookieVault";
 import { createProxyAgents } from "./proxyAgentFactory";
@@ -11,6 +12,7 @@ import { createProxyAgents } from "./proxyAgentFactory";
 export interface HttpClientOptions {
   cookieVault: CookieVault;
   browserProfile: BrowserProfile;
+  protocol?: ProtocolRegistry;
   proxy?: string;
   timeoutMs?: number;
   maxRetries?: number;
@@ -33,6 +35,40 @@ function isRetryableError(err: unknown): boolean {
   return false;
 }
 
+interface HeaderAccessor {
+  get?: (name: string) => unknown;
+  set?: (name: string, value: string) => void;
+  [key: string]: unknown;
+}
+
+function getHeaderValue(headers: unknown, name: string): string | undefined {
+  if (!headers || typeof headers !== "object") return undefined;
+  const h = headers as HeaderAccessor;
+  if (typeof h.get === "function") {
+    const val = h.get(name);
+    return val !== undefined && val !== null ? String(val) : undefined;
+  }
+  const lower = name.toLowerCase();
+  for (const [k, v] of Object.entries(h)) {
+    if (k.toLowerCase() === lower && v !== undefined && v !== null) {
+      return String(v);
+    }
+  }
+  return undefined;
+}
+
+function setHeaderIfMissing(headers: unknown, name: string, value: string): void {
+  if (!headers || typeof headers !== "object") return;
+  const existing = getHeaderValue(headers, name);
+  if (existing !== undefined && existing !== "") return;
+  const h = headers as HeaderAccessor;
+  if (typeof h.set === "function") {
+    h.set(name, value);
+    return;
+  }
+  h[name] = value;
+}
+
 /**
  * Per-instance HTTP client with strict CookieVault isolation and HttpsProxyAgent support.
  * Disables Axios's buggy built-in proxy config (`proxy: false`).
@@ -41,6 +77,7 @@ export class HttpClient {
   private readonly axiosInstance: AxiosInstance;
   private readonly cookieVault: CookieVault;
   private readonly browserProfile: BrowserProfile;
+  private readonly protocol?: ProtocolRegistry;
   private readonly maxRetries: number;
   private readonly minRequestIntervalMs: number;
   private readonly requestJitterMs: number;
@@ -53,6 +90,7 @@ export class HttpClient {
   constructor(options: HttpClientOptions) {
     this.cookieVault = options.cookieVault;
     this.browserProfile = options.browserProfile;
+    this.protocol = options.protocol;
     this.proxyUrl = options.proxy;
     this.maxRetries = options.maxRetries ?? 3;
     this.minRequestIntervalMs = Math.max(0, options.minRequestIntervalMs ?? 0);
@@ -82,13 +120,24 @@ export class HttpClient {
       const baseHeaders = this.browserProfile.getBaseHeaders(url);
 
       config.headers = config.headers ?? {};
+      const method = (config.method ?? "get").toUpperCase();
+      const secFetchMode = getHeaderValue(config.headers, "Sec-Fetch-Mode")?.toLowerCase();
+      const secFetchSite = getHeaderValue(config.headers, "Sec-Fetch-Site")?.toLowerCase();
+      const skipOrigin = method === "GET" || method === "HEAD" || secFetchMode === "navigate";
+      const skipReferer = secFetchMode === "navigate" && secFetchSite === "none";
+
       for (const [k, v] of Object.entries(baseHeaders)) {
-        if (!config.headers[k]) {
-          config.headers[k] = v;
-        }
+        const lower = k.toLowerCase();
+        if (lower === "origin" && skipOrigin) continue;
+        if (lower === "referer" && skipReferer) continue;
+        setHeaderIfMissing(config.headers, k, v);
       }
       if (cookieHeader) {
-        config.headers["Cookie"] = cookieHeader;
+        if (typeof (config.headers as HeaderAccessor).set === "function") {
+          (config.headers as HeaderAccessor).set?.("Cookie", cookieHeader);
+        } else {
+          (config.headers as Record<string, unknown>)["Cookie"] = cookieHeader;
+        }
       }
       return config;
     });
@@ -184,19 +233,45 @@ export class HttpClient {
     form: Record<string, unknown>,
     config?: AxiosRequestConfig
   ): Promise<AxiosResponse<T>> {
+    const payloadForm: Record<string, unknown> = { ...form };
+    const extraHeaders: Record<string, string> = {};
+
+    if (url.includes("/api/graphql")) {
+      extraHeaders["X-ASBD-ID"] = "129477";
+      if (!url.includes("/api/graphqlbatch") && payloadForm.doc_id !== undefined) {
+        payloadForm.fb_api_caller_class = payloadForm.fb_api_caller_class ?? "RelayModern";
+        const existingFriendly =
+          typeof payloadForm.fb_api_req_friendly_name === "string" &&
+          payloadForm.fb_api_req_friendly_name.trim().length > 0
+            ? payloadForm.fb_api_req_friendly_name.trim()
+            : undefined;
+        const resolvedFriendly =
+          existingFriendly ?? this.protocol?.getFriendlyName(String(payloadForm.doc_id));
+        if (resolvedFriendly) {
+          payloadForm.fb_api_req_friendly_name = resolvedFriendly;
+          extraHeaders["X-FB-Friendly-Name"] = resolvedFriendly;
+        }
+      }
+    }
+
     const body = new URLSearchParams();
-    for (const [k, v] of Object.entries(form)) {
+    for (const [k, v] of Object.entries(payloadForm)) {
       if (v === undefined || v === null) continue;
       body.append(k, typeof v === "object" ? JSON.stringify(v) : String(v));
+    }
+
+    const mergedHeaders: Record<string, string> = {
+      ...(config?.headers as Record<string, string> | undefined),
+    };
+    setHeaderIfMissing(mergedHeaders, "Content-Type", "application/x-www-form-urlencoded");
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      setHeaderIfMissing(mergedHeaders, k, v);
     }
 
     return this.requestWithRetry(() =>
       this.axiosInstance.post<T>(url, body.toString(), {
         ...config,
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          ...(config?.headers as Record<string, string> | undefined),
-        },
+        headers: mergedHeaders,
       })
     );
   }

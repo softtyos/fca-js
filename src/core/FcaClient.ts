@@ -107,6 +107,7 @@ export class FcaClient {
     this.httpClient = new HttpClient({
       cookieVault: this.cookieVault,
       browserProfile: this.browserProfile,
+      protocol: this.protocol,
       proxy: this.options.proxy,
       timeoutMs: this.options.timeoutMs,
       maxRetries: this.options.maxRetries,
@@ -323,6 +324,7 @@ export class FcaClient {
 
     const transport = new MqttTransport({
       userId: this.context.userId,
+      deviceId: this.options.deviceId,
       endpoint: this.context.mqttEndpoint,
       region: this.context.region,
       irisSeqId: this.context.irisSeqId,
@@ -341,7 +343,8 @@ export class FcaClient {
       mqttEndpointCapabilities: this.protocol.mqttEndpointCapabilities,
       lightspeedVersionId: this.protocol.versionId,
       onVerifySession: async () => {
-        await this.httpClient.get<string>(`${FB_ENDPOINTS.WWW_BASE}/`, undefined, {
+        const baseUrl = this.context.activeBaseUrl ?? FB_ENDPOINTS.WWW_BASE;
+        await this.httpClient.get<string>(`${baseUrl}/`, undefined, {
           headers: this.browserProfile.getNavigationHeaders(),
         });
       },

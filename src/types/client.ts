@@ -27,6 +27,11 @@ export interface FcaClientOptions {
    * Recommended in production so every account uses its real, pinned browser User-Agent.
    */
   strictFingerprint?: boolean;
+  /**
+   * Persistent browser-like UUID v4 device identifier sent during MQTT handshake (`d` field).
+   * If omitted, derived deterministically from userId + datr cookie or generated as a random UUID v4.
+   */
+  deviceId?: string;
   acceptLanguage?: string;
   timeoutMs?: number;
   maxRetries?: number;

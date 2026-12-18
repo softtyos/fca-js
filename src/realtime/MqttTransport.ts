@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "crypto";
 import { EventEmitter } from "events";
 import mqtt, { MqttClient } from "mqtt";
 import WebSocket from "ws";
@@ -17,6 +18,7 @@ import { TimerRegistry } from "./TimerRegistry";
 
 export interface MqttTransportOptions {
   userId: string;
+  deviceId?: string;
   endpoint?: string;
   region?: string;
   irisSeqId?: string;
@@ -82,6 +84,7 @@ export class MqttTransport extends EventEmitter {
   private destroyed = false;
   private reqCounter = 1;
   private irisSeqId?: string;
+  private resolvedDeviceId?: string;
 
   private static readonly CLOSE_WINDOW_MS = 2 * 60 * 1000;
   private static readonly MAX_CONSECUTIVE_CLOSES = 3;
@@ -107,6 +110,30 @@ export class MqttTransport extends EventEmitter {
     this.emit("state", next);
   }
 
+  private resolveDeviceId(datr?: string): string {
+    const explicit = this.opts.deviceId?.trim();
+    if (explicit) {
+      this.resolvedDeviceId = explicit;
+      return explicit;
+    }
+    if (this.resolvedDeviceId) {
+      return this.resolvedDeviceId;
+    }
+    if (this.opts.userId && datr) {
+      const hash = createHash("sha256")
+        .update(`fb-web-device:${this.opts.userId}:${datr}`)
+        .digest();
+      const bytes = Uint8Array.from(hash.subarray(0, 16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = Buffer.from(bytes).toString("hex");
+      this.resolvedDeviceId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+      return this.resolvedDeviceId;
+    }
+    this.resolvedDeviceId = randomUUID();
+    return this.resolvedDeviceId;
+  }
+
   public async connect(): Promise<void> {
     if (this.destroyed || this.fatalStopped) return;
     this.setState(this.reconnectAttempts > 0 ? "reconnecting" : "connecting");
@@ -121,12 +148,15 @@ export class MqttTransport extends EventEmitter {
     const endpoint = urlObj.toString();
 
     const cookieHeader = await this.opts.cookieVault.getCookieHeader(FB_ENDPOINTS.WWW_BASE);
+    const datr = await this.opts.cookieVault.getCookieValue("datr", FB_ENDPOINTS.WWW_BASE);
+    const deviceId = this.resolveDeviceId(datr);
     const proxyAgents = createProxyAgents(this.opts.proxy);
     const wsOptions: WebSocket.ClientOptions = {
       headers: {
         Cookie: cookieHeader,
         Origin: FB_ENDPOINTS.WWW_BASE,
         "User-Agent": this.opts.browserProfile.userAgent,
+        "Accept-Language": this.opts.browserProfile.acceptLanguage,
         Referer: `${FB_ENDPOINTS.WWW_BASE}/`,
         Host: urlObj.host,
       },
@@ -139,7 +169,7 @@ export class MqttTransport extends EventEmitter {
       s: sessionId,
       chat_on: true,
       fg: false,
-      d: `fca_${sessionId.toString(36)}`,
+      d: deviceId,
       ct: "websocket",
       aid: this.opts.mqttAppId ?? MQTT_CONSTANTS.MQTT_APP_ID,
       mqtt_sid: "",

@@ -108,30 +108,36 @@ export class CookieVault {
       const key = "key" in item && item.key ? item.key : "name" in item ? item.name : "";
       if (!key || typeof item.value !== "string") continue;
 
-      const path = item.path || "/";
+      const isHostPrefix = key.startsWith("__Host-");
+      const isHostOnly = isHostPrefix || item.hostOnly === true;
+      const path = isHostPrefix ? "/" : item.path || "/";
       const expiresUtc = normalizeExpires(
         "expirationDate" in item && item.expirationDate !== undefined
           ? item.expirationDate
           : item.expires
       );
-      const secure = item.secure ?? true;
+      const secure = isHostPrefix ? true : (item.secure ?? true);
       const httpOnly = item.httpOnly ?? false;
 
       const baseDomain = item.domain || ".facebook.com";
-      const cookieStr = [
-        `${key}=${item.value}`,
-        `Domain=${baseDomain.startsWith(".") ? baseDomain : `.${baseDomain}`}`,
-        `Path=${path}`,
-        `Expires=${expiresUtc}`,
-        secure ? "Secure" : "",
-        httpOnly ? "HttpOnly" : "",
-      ]
-        .filter(Boolean)
-        .join("; ");
+      const cleanHost = baseDomain.replace(/^\./, "");
+      const cookieParts = [`${key}=${item.value}`];
+      if (!isHostOnly) {
+        cookieParts.push(`Domain=${baseDomain.startsWith(".") ? baseDomain : `.${baseDomain}`}`);
+      }
+      cookieParts.push(`Path=${path}`, `Expires=${expiresUtc}`);
+      if (secure) cookieParts.push("Secure");
+      if (httpOnly) cookieParts.push("HttpOnly");
+      const cookieStr = cookieParts.join("; ");
 
-      const targetUrl = baseDomain.includes("messenger.com")
-        ? "https://www.messenger.com"
-        : "https://www.facebook.com";
+      let targetUrl: string;
+      if (isHostOnly && cleanHost !== "facebook.com" && cleanHost !== "messenger.com") {
+        targetUrl = `https://${cleanHost}`;
+      } else {
+        targetUrl = baseDomain.includes("messenger.com")
+          ? "https://www.messenger.com"
+          : "https://www.facebook.com";
+      }
 
       await this.jar.setCookie(cookieStr, targetUrl, { ignoreError: true });
 

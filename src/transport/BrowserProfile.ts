@@ -9,32 +9,32 @@ export interface BrowserProfileData {
 const DEFAULT_PROFILES: readonly BrowserProfileData[] = [
   {
     userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    secChUa: '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    secChUa: '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
     secChUaPlatform: '"Windows"',
     secChUaMobile: "?0",
     acceptLanguage: "en-US,en;q=0.9",
   },
   {
     userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    secChUa: '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+    secChUa: '"Chromium";v="134", "Not:A-Brand";v="24", "Google Chrome";v="134"',
     secChUaPlatform: '"macOS"',
     secChUaMobile: "?0",
     acceptLanguage: "en-US,en;q=0.9",
   },
   {
     userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/132.0.0.0 Safari/537.36",
-    secChUa: '"Not A(Brand";v="8", "Chromium";v="132", "Google Chrome";v="132"',
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+    secChUa: '"Google Chrome";v="135", "Not-A.Brand";v="8", "Chromium";v="135"',
     secChUaPlatform: '"Windows"',
     secChUaMobile: "?0",
     acceptLanguage: "en-US,en;q=0.9",
   },
   {
     userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
-    secChUa: '"Not(A:Brand";v="99", "Google Chrome";v="133", "Chromium";v="133"',
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+    secChUa: '"Chromium";v="136", "Google Chrome";v="136", "Not.A/Brand";v="99"',
     secChUaPlatform: '"macOS"',
     secChUaMobile: "?0",
     acceptLanguage: "en-US,en;q=0.9",
@@ -60,7 +60,7 @@ function buildSecChUa(userAgent: string): string {
     return `"Microsoft Edge";v="${ver}", "Chromium";v="${ver}", "Not_A Brand";v="24"`;
   }
   const chromeMatch = userAgent.match(/Chrome\/(\d+)/);
-  const ver = chromeMatch ? chromeMatch[1] : "131";
+  const ver = chromeMatch ? chromeMatch[1] : "135";
   return `"Google Chrome";v="${ver}", "Chromium";v="${ver}", "Not_A Brand";v="24"`;
 }
 

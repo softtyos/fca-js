@@ -248,7 +248,7 @@ export function createMessagingApis(ctx: SessionContext) {
       ...ctx.getBaseForm(),
       watermarkTimestamp: Date.now(),
       shouldSendReadReceipt: true,
-      source: "PagesManagerMessagesInterface",
+      source: "source:chat:web",
     };
     form[`ids[${threadID}]`] = read;
     const res = await ctx.httpClient.postForm<string>(FB_ENDPOINTS.MARK_AS_READ, form);

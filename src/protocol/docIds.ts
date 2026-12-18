@@ -106,8 +106,47 @@ export const MQTT_CONSTANTS = {
 export type DocIdKey = keyof typeof DEFAULT_DOC_IDS;
 export type TaskLabelKey = keyof typeof LIGHTSPEED_CONSTANTS.TASK_LABELS;
 
+export const DEFAULT_FRIENDLY_NAMES: Partial<Record<DocIdKey, string>> = {
+  GET_THREAD_LIST: "MessengerGraphQLThreadlistFetcher",
+  GET_THREAD_INFO: "MessengerGraphQLThreadFetcher",
+  GET_THREAD_HISTORY: "MessengerGraphQLThreadFetcher",
+  MQTT_SEQ_ID_SYNC: "MessengerGraphQLThreadlistFetcher",
+  SET_MESSAGE_REACTION: "CometMessengerMessageReactionMutation",
+  FRIENDS_LIST: "FriendingCometAllFriendsPaginationQuery",
+  FRIEND_REQUESTS_LIST: "FriendingCometIncomingRequestsQuery",
+  FRIEND_SENT_REQUESTS_LIST: "FriendingCometOutgoingRequestsQuery",
+  FRIEND_CANCEL_SENT_REQUEST: "FriendingCometFriendRequestCancelMutation",
+  FRIEND_REQUEST_ACCEPT: "FriendingCometFriendRequestConfirmMutation",
+  FRIEND_REQUEST_DELETE: "FriendingCometFriendRequestDeleteMutation",
+  FRIEND_SUGGESTIONS: "FriendingCometFriendSuggestionsQuery",
+  FRIEND_SEND_REQUEST: "FriendingCometFriendRequestSendMutation",
+  FRIEND_UNFRIEND: "FriendingCometUnfriendMutation",
+  USER_SEARCH: "SearchCometResultsInitialResultsQuery",
+  USER_PROFILE_LOOKUP: "ProfileCometHeaderQuery",
+  FOLLOW_USER: "CometUserFollowMutation",
+  POST_REACT: "CometUFIFeedbackReactMutation",
+  POST_COMMENT: "CometUFICommentCreateMutation",
+  COMMENT_REPLY: "CometUFICommentCreateMutation",
+  POST_SHARE: "CometShareMutation",
+  PROFILE_FEED: "ProfileCometTimelineFeedRefetchQuery",
+  POST_REACTORS: "CometUFIDialogReactionsListQuery",
+  POST_COMMENTS: "CometUFICommentsProviderQuery",
+  GROUPS_JOINED_LIST: "GroupsCometJoinedGroupsQuery",
+  GROUP_SEARCH: "GroupsCometSearchResultsQuery",
+  GROUP_INFO: "GroupsCometHeaderQuery",
+  GROUP_JOIN: "CometGroupJoinMutation",
+  GROUP_LEAVE: "CometGroupLeaveMutation",
+  GROUP_INVITE_MEMBERS: "GroupsCometInviteMembersMutation",
+  GROUP_FEED: "GroupsCometCrossGroupFeedPaginationQuery",
+  GROUP_MEMBERS_LIST: "GroupsCometMembersListPaginationQuery",
+  PAGE_LIKE_FOLLOW: "PagesCometLikeMutation",
+  PAGE_INVITE_FRIENDS: "PagesCometInviteFriendsMutation",
+  PAGE_FEED: "ProfileCometTimelineFeedRefetchQuery",
+};
+
 export class ProtocolRegistry {
   private readonly docIds: Record<string, string>;
+  private readonly docIdToFriendlyName: Record<string, string>;
   public readonly appId: string;
   public readonly versionId: string;
   public readonly mqttAppId: string;
@@ -122,6 +161,19 @@ export class ProtocolRegistry {
         if (typeof v === "string" && v.length > 0) {
           this.docIds[k] = v;
         }
+      }
+    }
+
+    this.docIdToFriendlyName = {};
+    for (const [key, friendly] of Object.entries(DEFAULT_FRIENDLY_NAMES)) {
+      if (!friendly) continue;
+      const defaultDocId = DEFAULT_DOC_IDS[key as DocIdKey];
+      if (defaultDocId) {
+        this.docIdToFriendlyName[defaultDocId] = friendly;
+      }
+      const activeDocId = this.docIds[key];
+      if (activeDocId) {
+        this.docIdToFriendlyName[activeDocId] = friendly;
       }
     }
 
@@ -144,6 +196,10 @@ export class ProtocolRegistry {
 
   public getDocId(key: DocIdKey): string {
     return this.docIds[key];
+  }
+
+  public getFriendlyName(docId: string): string | undefined {
+    return this.docIdToFriendlyName[docId];
   }
 
   public getTaskLabel(key: TaskLabelKey): string {
