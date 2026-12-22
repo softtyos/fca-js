@@ -1,5 +1,5 @@
 import * as cheerio from "cheerio";
-import { ProtocolParseError, SessionExpiredError } from "../errors/FcaError";
+import { CheckpointError, ProtocolParseError, SessionExpiredError } from "../errors/FcaError";
 import { findFirstByPredicate } from "../utils/jsonTraversal";
 
 export interface BootstrapData {
@@ -40,7 +40,9 @@ export function parseBootstrapHtml(html: string, fallbackUserId?: string): Boots
   }
 
   const $ = cheerio.load(html);
-  let userId = fallbackUserId;
+  const pageTitle = $("title").first().text().trim();
+  const lowerHtml = html.toLowerCase();
+  let userId: string | undefined;
   let fbDtsg: string | undefined;
   let mqttEndpoint: string | undefined;
   let region: string | undefined;
@@ -147,12 +149,40 @@ export function parseBootstrapHtml(html: string, fallbackUserId?: string): Boots
     }
   }
 
+  if (!fbDtsg) {
+    const isCheckpointPage =
+      lowerHtml.includes("/checkpoint/") ||
+      lowerHtml.includes("two_step_verification") ||
+      lowerHtml.includes("checkpoint_title") ||
+      lowerHtml.includes("1501092823525282") ||
+      lowerHtml.includes("828281030927956");
+    if (isCheckpointPage) {
+      throw new CheckpointError("Facebook security checkpoint required during bootstrap");
+    }
+
+    const isLoginOrLoggedOutPage =
+      /"USER_ID"\s*:\s*"0"/.test(html) ||
+      /"ACCOUNT_ID"\s*:\s*"0"/.test(html) ||
+      html.includes('id="login_form"') ||
+      html.includes('action="/login/') ||
+      (html.includes('name="email"') && html.includes('name="pass"'));
+    if (isLoginOrLoggedOutPage) {
+      throw new SessionExpiredError("Facebook returned login page during bootstrap — session cookies expired");
+    }
+  }
+
+  if (!userId && fallbackUserId) {
+    userId = fallbackUserId;
+  }
+
   if (!userId || userId === "0") {
     throw new SessionExpiredError("Unable to extract authenticated user ID from Facebook HTML");
   }
 
   if (!fbDtsg) {
-    throw new ProtocolParseError("Unable to extract fb_dtsg token from Facebook HTML");
+    throw new ProtocolParseError(
+      `Unable to extract fb_dtsg token from Facebook HTML${pageTitle ? ` (title: "${pageTitle}")` : ""}`
+    );
   }
 
   return {

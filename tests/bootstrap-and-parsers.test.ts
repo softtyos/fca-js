@@ -131,3 +131,26 @@ describe("FcaClient.fetchBootstrapWithFallback", () => {
     expect(getMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("parseBootstrapHtml login/checkpoint detection", () => {
+  it("throws SessionExpiredError when HTML has USER_ID=0 even if fallbackUserId is provided", async () => {
+    const { SessionExpiredError } = await import("../src/errors/FcaError");
+    const loginHtml = `<html><head><title>Log in to Facebook</title></head><script>{"CurrentUserInitialData":{"USER_ID":"0"}}</script></html>`;
+    expect(() => parseBootstrapHtml(loginHtml, "100083072888461")).toThrow(SessionExpiredError);
+  });
+
+  it("throws CheckpointError when HTML is a checkpoint page even if fallbackUserId is provided", async () => {
+    const { CheckpointError } = await import("../src/errors/FcaError");
+    const cpHtml = `<html><head><title>Facebook</title></head><body><form action="/checkpoint/"></form></body></html>`;
+    expect(() => parseBootstrapHtml(cpHtml, "100083072888461")).toThrow(CheckpointError);
+  });
+
+  it("includes HTML title in ProtocolParseError when fb_dtsg is missing on unknown page", async () => {
+    const { ProtocolParseError } = await import("../src/errors/FcaError");
+    const unknownHtml = `<html><head><title>Something went wrong</title></head><body>Blocked</body></html>`;
+    expect(() => parseBootstrapHtml(unknownHtml, "100083072888461")).toThrow(
+      /title: "Something went wrong"/,
+    );
+    expect(() => parseBootstrapHtml(unknownHtml, "100083072888461")).toThrow(ProtocolParseError);
+  });
+});
