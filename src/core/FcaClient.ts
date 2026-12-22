@@ -1,5 +1,5 @@
 import { EventEmitter } from "events";
-import { FcaError, ValidationError } from "../errors/FcaError";
+import { CheckpointError, FcaError, SessionExpiredError, ValidationError } from "../errors/FcaError";
 import { defaultLogger, type Logger } from "../logger/Logger";
 import { parseBootstrapHtml } from "../protocol/bootstrapParser";
 import { ProtocolRegistry, type DocIdKey, type TaskLabelKey } from "../protocol/docIds";
@@ -204,8 +204,16 @@ export class FcaClient {
         return parsed;
       } catch (err) {
         lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (!msg.includes("fb_dtsg") && !msg.includes("jazoest")) {
+        const code = String((err as { code?: string })?.code || "");
+        const lower = (err instanceof Error ? err.message : String(err)).toLowerCase();
+        const isDefinitiveAuthError =
+          err instanceof SessionExpiredError ||
+          err instanceof CheckpointError ||
+          code === "SESSION_EXPIRED" ||
+          code === "CHECKPOINT_REQUIRED" ||
+          lower.includes("checkpoint") ||
+          lower.includes("session cookies expired");
+        if (isDefinitiveAuthError) {
           throw err;
         }
       }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   findAllByKey,
   parseAttachment,
@@ -97,5 +97,37 @@ describe("Bootstrap & Protocol Parsers", () => {
     obj.self = obj;
     const found = findAllByKey(obj, "target");
     expect(found).toEqual([42]);
+  });
+});
+
+describe("FcaClient.fetchBootstrapWithFallback", () => {
+  it("falls back to web.facebook.com when www.facebook.com throws a transient network error", async () => {
+    const { FcaClient } = await import("../src/core/FcaClient");
+    const client = new FcaClient({ dtsgRefreshIntervalMs: 0 });
+    const html = `<html><script>["DTSGInitialData",[],{"token":"test_dtsg_123"}]</script><input name="jazoest" value="22000" /></html>`;
+    const getMock = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("connect ETIMEDOUT 157.240.0.35:443"))
+      .mockResolvedValue({ data: html });
+    (client as any).httpClient = { get: getMock };
+
+    const parsed = await (client as any).fetchBootstrapWithFallback("100001");
+    expect(parsed.fbDtsg).toBe("test_dtsg_123");
+    expect(getMock).toHaveBeenCalledTimes(2);
+    expect(getMock.mock.calls[0][0]).toContain("www.facebook.com");
+    expect(getMock.mock.calls[1][0]).toContain("web.facebook.com");
+  });
+
+  it("re-throws immediately on SessionExpiredError without trying fallback hosts", async () => {
+    const { FcaClient } = await import("../src/core/FcaClient");
+    const { SessionExpiredError } = await import("../src/errors/FcaError");
+    const client = new FcaClient({ dtsgRefreshIntervalMs: 0 });
+    const getMock = vi.fn().mockRejectedValueOnce(new SessionExpiredError("Session cookies expired"));
+    (client as any).httpClient = { get: getMock };
+
+    await expect((client as any).fetchBootstrapWithFallback("100001")).rejects.toThrow(
+      SessionExpiredError,
+    );
+    expect(getMock).toHaveBeenCalledTimes(1);
   });
 });
